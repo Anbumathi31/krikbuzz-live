@@ -1,14 +1,21 @@
 
-const express = require("express");
-const cors = require("cors");
+
 require("dotenv").config();
 
+const express = require("express");
+const cors = require("cors");
+
 const pool = require("./config/db");
+const authRoutes = require("./routes/authRoutes");
 
 const app = express();
 
+// Middlewares
 app.use(cors());
 app.use(express.json());
+
+// Routes
+app.use("/api/auth", authRoutes);
 
 app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
@@ -21,7 +28,6 @@ async function startServer() {
         const connection = await pool.getConnection();
 
         console.log("MySQL Connected Successfully!");
-
         connection.release();
 
         app.listen(PORT, () => {
@@ -30,7 +36,9 @@ async function startServer() {
 
     } catch (error) {
         console.error("Database Connection Failed:", error.message);
+        process.exit(1);
     }
 }
 
 startServer();
+
