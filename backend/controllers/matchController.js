@@ -56,4 +56,29 @@ const createMatch = async (req, res) => {
     }
 };
 
-module.exports = { getAllMatches , createMatch};
+const getMatchBalls = async (req, res) => {
+    try {
+        const matchId = req.params.id;
+        const since = Number(req.query.since) || 0;
+
+        const [balls] = await pool.execute(
+            `SELECT * FROM balls
+             WHERE match_id = ? AND seq > ?
+             ORDER BY seq ASC`,
+            [matchId, since]
+        );
+
+        res.status(200).json({
+            balls: balls
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        res.status(500).json({
+            message: "Failed to fetch match balls"
+        });
+    }
+};
+
+module.exports = { getAllMatches , createMatch, getMatchBalls};
