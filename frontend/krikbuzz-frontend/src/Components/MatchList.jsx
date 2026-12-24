@@ -1,0 +1,204 @@
+import React, { useEffect, useState, useRef } from "react";
+
+
+const MatchList = () => {
+
+    const [matches, setMatches] = useState([]);
+    const [selectedMatch, setSelectedMatch] = useState(null);
+    const [balls, setBalls] = useState([]);
+    const [liveStatus, setLiveStatus] = useState("Disconnected");
+    const socketRef = useRef(null);
+    const ballFeedEndRef = useRef(null);
+    const lastSeqRef = useRef(0);
+    const reconnectTimerRef = useRef(null);
+
+    useEffect(() => {
+
+        fetch("http://localhost:5000/api/matches")
+            .then((response) => response.json())
+            .then((data) => {
+                setMatches(data.matches);
+            })
+            .catch((error) => {
+                console.log(error);
+            });
+
+    }, []);
+
+    useEffect(() => {
+    ballFeedEndRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "end"
+    });
+}, [balls]);
+
+    const connectWebSocket = (matchId) => {
+
+    if (socketRef.current) {
+  socketRef.current.onclose = null;
+  socketRef.current.close();
+  socketRef.current = null;
+}
+  const socket = new WebSocket(
+    `ws://localhost:5000/ws?matchId=${matchId}&since=${lastSeqRef.current}`
+  );
+
+  socketRef.current = socket;
+
+  socket.onopen = () => {
+    setLiveStatus("Connected");
+    console.log("WebSocket connected");
+  };
+
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+
+    if (message.type === "ball") {
+      const incomingSeq = Number(message.seq);
+
+      if (incomingSeq <= lastSeqRef.current) return;
+
+      lastSeqRef.current = incomingSeq;
+      setBalls(previousBalls => [...previousBalls, message.ball]);
+    }
+  };
+
+  socket.onclose = () => {
+  setLiveStatus("Disconnected");
+
+  reconnectTimerRef.current = setTimeout(() => {
+    connectWebSocket(matchId);
+  }, 3000);
+};
+
+  socket.onerror = (error) => {
+    console.log("WebSocket error:", error);
+    setLiveStatus("Connection error");
+  };
+};
+
+    const handleMatchClick = async (match) => {
+
+    if (reconnectTimerRef.current) {
+  clearTimeout(reconnectTimerRef.current);
+}
+
+    setSelectedMatch(match);
+
+    if (socketRef.current) {
+        socketRef.current.close();
+    }
+
+    try {
+
+        const response = await fetch(
+            `http://localhost:5000/api/matches/${match.id}/balls`
+        );
+
+        const data = await response.json();
+
+        setBalls(data.balls);
+
+        const lastSeq = data.balls.length > 0
+            ? Math.max(...data.balls.map(ball => Number(ball.seq)))
+            : 0;
+
+        lastSeqRef.current = lastSeq;
+
+        connectWebSocket(match.id);
+
+        console.log("Latest sequence:", lastSeqRef.current);
+
+        const socket = new WebSocket(
+            `ws://localhost:5000/ws?matchId=${match.id}&since=${lastSeq}`
+        );
+
+        socketRef.current = socket;
+
+        socket.onopen = () => {
+            setLiveStatus("Connected");
+            console.log("WebSocket connected");
+        };
+
+        socket.onmessage = (event) => {
+
+            const message = JSON.parse(event.data);
+
+            if (message.type === "ball") {
+
+    setBalls((previousBalls) => {
+
+        const alreadyExists = previousBalls.some(
+            ball => Number(ball.seq) === Number(message.seq)
+        );
+
+        if (alreadyExists) {
+            return previousBalls;
+        }
+
+        lastSeqRef.current = Number(message.seq);
+
+        return [...previousBalls, message.ball];
+    });
+
+}
+
+        };
+
+        socket.onclose = () => {
+            setLiveStatus("Disconnected");
+        };
+
+        socket.onerror = (error) => {
+            console.log("WebSocket error:", error);
+            setLiveStatus("Connection error");
+        };
+
+    } catch (error) {
+        console.log(error);
+    }
+
+};
+
+    return (
+        <div>
+            <h1>Krikbuzz Live</h1>
+            <h2>Available Matches</h2>
+            <p>Live Status: {liveStatus}</p>
+
+            {matches.map((match) => (
+    <div
+        key={match.id}
+        onClick={() => handleMatchClick(match)}
+        style={{ border: "1px solid black", padding: "10px", margin: "10px", cursor: "pointer" }}
+    >
+        <h3>{match.team1} vs {match.team2}</h3>
+        <p>{match.venue}</p>
+        <p>{match.match_format}</p>
+        <p>{match.status}</p>
+    </div>
+))}
+
+{selectedMatch && (
+    <div>
+        <h2>
+            {selectedMatch.team1} vs {selectedMatch.team2}
+        </h2>
+
+        <h3>Ball by Ball</h3>
+
+        {balls.map((ball) => (
+            <p key={ball.id}>
+                Ball {ball.over_number}.{ball.ball_number} -
+                {ball.commentary}
+            </p>
+        ))}
+
+        <div ref={ballFeedEndRef}></div>
+    </div>
+)}
+        </div>
+    );
+};
+
+export default MatchList;
