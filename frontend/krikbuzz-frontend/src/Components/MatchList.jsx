@@ -189,13 +189,15 @@ const currentRunRate = legalBalls > 0
             
             <div style={{
   position: "sticky",
-  top: "0",
+  top: "0px",
+  zIndex: 100,
   backgroundColor: "#111827",
   color: "white",
+  width: "100%",
+  boxSizing: "border-box",
+  textAlign: "center",
   padding: "20px",
-  zIndex: 100,
-  borderRadius: "10px",
-  marginBottom: "15px"
+  borderRadius: "10px"
 }}>
 <h2 style={{ color: "white" }}>
   {selectedMatch?.team1} vs {selectedMatch?.team2}
@@ -205,7 +207,11 @@ const currentRunRate = legalBalls > 0
   Status: {selectedMatch?.status?.toUpperCase()}
 </p>
 
-<h1 style={{ color: "white", fontSize: "48px" }}>
+<h1 style={{
+  color: "white",
+  fontSize: "clamp(32px, 6vw, 48px)",
+  margin: "12px 0"
+}}>
   {totalRuns}/{totalWickets}
 </h1>
 
@@ -240,10 +246,24 @@ const currentRunRate = legalBalls > 0
         <h3>Ball by Ball</h3>
 
         {balls.map((ball) => (
-            <p key={ball.id}>
-                Ball {ball.over_number}.{ball.ball_number} -
-                {ball.commentary}
-            </p>
+            <div
+  key={ball.id}
+  style={{
+    padding: "12px",
+    margin: "8px auto",
+    maxWidth: "600px",
+    backgroundColor: "#f3f4f6",
+    borderRadius: "8px",
+    textAlign: "left",
+    boxSizing: "border-box"
+  }}
+>
+  <strong>
+    {ball.over_number}.{ball.ball_number}
+  </strong>
+  {" - "}
+  {ball.commentary}
+</div>
         ))}
 
         <div ref={ballFeedEndRef}></div>
