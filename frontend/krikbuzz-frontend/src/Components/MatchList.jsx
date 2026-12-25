@@ -6,6 +6,27 @@ const MatchList = () => {
     const [matches, setMatches] = useState([]);
     const [selectedMatch, setSelectedMatch] = useState(null);
     const [balls, setBalls] = useState([]);
+
+    const totalRuns = balls.reduce(
+    (total, ball) => total + Number(ball.total_runs),
+    0
+    );
+
+    const totalWickets = balls.filter(
+    (ball) => Number(ball.is_wicket) === 1
+    ).length;
+
+    const legalBalls = balls.filter(
+  (ball) => Number(ball.extra_runs) === 0
+).length;
+
+const overs = Math.floor(legalBalls / 6);
+const remainingBalls = legalBalls % 6;
+
+const currentRunRate = legalBalls > 0
+  ? ((totalRuns * 6) / legalBalls).toFixed(2)
+  : "0.00";
+
     const [liveStatus, setLiveStatus] = useState("Disconnected");
     const socketRef = useRef(null);
     const ballFeedEndRef = useRef(null);
@@ -165,6 +186,37 @@ const MatchList = () => {
             <h1>Krikbuzz Live</h1>
             <h2>Available Matches</h2>
             <p>Live Status: {liveStatus}</p>
+            
+            <div style={{
+  position: "sticky",
+  top: "0",
+  backgroundColor: "#111827",
+  color: "white",
+  padding: "20px",
+  zIndex: 100,
+  borderRadius: "10px",
+  marginBottom: "15px"
+}}>
+<h2 style={{ color: "white" }}>
+  {selectedMatch?.team1} vs {selectedMatch?.team2}
+</h2>
+
+<p style={{ color: "white" }}>
+  Status: {selectedMatch?.status?.toUpperCase()}
+</p>
+
+<h1 style={{ color: "white", fontSize: "48px" }}>
+  {totalRuns}/{totalWickets}
+</h1>
+
+<p style={{ color: "white" }}>
+  Overs: {overs}.{remainingBalls}
+</p>
+
+<p style={{ color: "white" }}>
+  Run Rate: {currentRunRate}
+</p>
+</div>
 
             {matches.map((match) => (
     <div
