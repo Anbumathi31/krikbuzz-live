@@ -4,7 +4,7 @@ const router = express.Router();
 const {
     getAllMatches,
     createMatch,
-    getMatchBalls
+    getMatchBalls, createPrediction
 } = require("../controllers/matchController");
 
 const {
@@ -19,6 +19,12 @@ router.post(
     authenticateToken,
     authorizeRole("admin"),
     createMatch
+);
+
+router.post(
+    "/:id/predictions",
+    authenticateToken,
+    createPrediction
 );
 
 router.get("/:id/balls", getMatchBalls);

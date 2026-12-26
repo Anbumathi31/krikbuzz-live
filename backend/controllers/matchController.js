@@ -81,4 +81,60 @@ const getMatchBalls = async (req, res) => {
     }
 };
 
-module.exports = { getAllMatches , createMatch, getMatchBalls};
+const createPrediction = async (req, res) => {
+    try {
+        const matchId = req.params.id;
+        const userId = req.user.id;
+
+        const { innings, over, bucket } = req.body;
+
+        if (!innings || over === undefined || !bucket) {
+            return res.status(400).json({
+                message: "All fields are required"
+            });
+        }
+
+        const allowedBuckets = ["0-5", "6-10", "11+"];
+
+        if (!allowedBuckets.includes(bucket)) {
+            return res.status(400).json({
+                message: "Invalid prediction bucket"
+            });
+        }
+
+        if (![1, 2].includes(Number(innings)) ||
+            !Number.isInteger(Number(over)) ||
+            Number(over) < 0) {
+            return res.status(400).json({
+                message: "Invalid innings or over"
+            });
+        }
+
+        const [result] = await pool.execute(
+            `INSERT INTO predictions
+            (user_id, match_id, innings, over_number, bucket)
+            VALUES (?, ?, ?, ?, ?)`,
+            [userId, matchId, innings, over, bucket]
+        );
+
+        res.status(201).json({
+            message: "Prediction submitted successfully",
+            predictionId: result.insertId
+        });
+
+    } catch (error) {
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({
+                message: "You have already predicted for this over"
+            });
+        }
+
+        console.error(error);
+
+        res.status(500).json({
+            message: "Failed to submit prediction"
+        });
+    }
+};
+
+module.exports = { getAllMatches , createMatch, getMatchBalls, createPrediction};

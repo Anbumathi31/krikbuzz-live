@@ -109,3 +109,18 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+/* Laptop and desktop */
+.ball-feed {
+    height: 350px;
+    overflow-y: auto;
+}
+
+/* Mobile */
+@media (max-width: 600px) {
+    .ball-feed {
+        height: auto;
+        max-height: none;
+        overflow-y: visible;
+    }
+}

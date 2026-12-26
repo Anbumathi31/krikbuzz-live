@@ -1,86 +1,141 @@
+
 import React, { useState } from "react";
 
-const PredictionForm = ({ matchId, token }) => {
-  const [innings, setInnings] = useState("1");
-  const [over, setOver] = useState("");
-  const [bucket, setBucket] = useState("0-5");
-  const [message, setMessage] = useState("");
+const PredictionForm = ({ matchId, token, nextOver }) => {
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+    const [bucket, setBucket] = useState("0-5");
+    const [message, setMessage] = useState("");
+    const [loading, setLoading] = useState(false);
 
-    try {
-      const response = await fetch(
-        `http://localhost:5000/api/matches/${matchId}/predictions`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            innings: Number(innings),
-            over: Number(over),
-            bucket
-          })
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+
+        setLoading(true);
+        setMessage("");
+
+        try {
+            const response = await fetch(
+                `http://localhost:5000/api/matches/${matchId}/predictions`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        innings: 1,
+                        over: nextOver,
+                        bucket
+                    })
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                setMessage(data.message || "Prediction failed");
+            } else {
+                setMessage(data.message || "Prediction submitted successfully!");
+            }
+
+        } catch (error) {
+            console.log(error);
+            setMessage("Something went wrong");
+        } finally {
+            setLoading(false);
         }
-      );
+    };
 
-      const data = await response.json();
+    return (
+        <div style={{
+            width: "100%",
+            maxWidth: "500px",
+            margin: "20px auto",
+            padding: "20px",
+            boxSizing: "border-box",
+            border: "1px solid #ddd",
+            borderRadius: "12px",
+            backgroundColor: "white"
+        }}>
 
-      setMessage(data.message);
+            <h2 style={{ textAlign: "center" }}>
+                Predict the Next Over
+            </h2>
 
-    } catch (error) {
-      console.log(error);
-      setMessage("Something went wrong");
-    }
-  };
+            <h3 style={{
+                textAlign: "center",
+                color: "#16a34a"
+            }}>
+                Over {nextOver + 1}
+            </h3>
 
-  return (
-    <div>
-      <h2>Make Your Prediction</h2>
+            <p style={{ textAlign: "center" }}>
+                How many runs will be scored?
+            </p>
 
-      <form onSubmit={handleSubmit}>
-        <label>Innings:</label>
-        <select
-          value={innings}
-          onChange={(e) => setInnings(e.target.value)}
-        >
-          <option value="1">1st Innings</option>
-          <option value="2">2nd Innings</option>
-        </select>
+            <form onSubmit={handleSubmit}>
 
-        <br />
+                <div style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "10px",
+                    marginBottom: "20px"
+                }}>
 
-        <label>Over Number:</label>
-        <input
-          type="number"
-          min="0"
-          value={over}
-          onChange={(e) => setOver(e.target.value)}
-          required
-        />
+                    {["0-5", "6-10", "11+"].map((option) => (
 
-        <br />
+                        <button
+                            key={option}
+                            type="button"
+                            onClick={() => setBucket(option)}
+                            style={{
+                                flex: "1 1 90px",
+                                padding: "14px 8px",
+                                borderRadius: "8px",
+                                border: bucket === option
+                                    ? "2px solid #16a34a"
+                                    : "1px solid #ccc",
+                                backgroundColor: bucket === option
+                                    ? "#dcfce7"
+                                    : "white",
+                                color: "#111827",
+                                fontWeight: "bold",
+                                cursor: "pointer"
+                            }}
+                        >
+                            {option} Runs
+                        </button>
 
-        <label>Predicted Runs:</label>
-        <select
-          value={bucket}
-          onChange={(e) => setBucket(e.target.value)}
-        >
-          <option value="0-5">0–5 Runs</option>
-          <option value="6-10">6–10 Runs</option>
-          <option value="11+">11+ Runs</option>
-        </select>
+                    ))}
 
-        <br />
+                </div>
 
-        <button type="submit">Submit Prediction</button>
-      </form>
+                <button
+                    type="submit"
+                    disabled={loading}
+                    style={{
+                        width: "100%",
+                        padding: "14px",
+                        backgroundColor: "#16a34a",
+                        color: "white",
+                        border: "none",
+                        borderRadius: "8px",
+                        fontSize: "16px",
+                        fontWeight: "bold",
+                        cursor: loading ? "not-allowed" : "pointer"
+                    }}
+                >
+                    {loading ? "Submitting..." : "Submit Prediction"}
+                </button>
 
-      <p>{message}</p>
-    </div>
-  );
+            </form>
+
+            <p style={{ textAlign: "center" }}>
+                {message}
+            </p>
+
+        </div>
+    );
 };
 
 export default PredictionForm;
