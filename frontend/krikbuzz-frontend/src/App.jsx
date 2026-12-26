@@ -1,11 +1,14 @@
 import React, { useState } from "react";
 import MatchList from "./components/MatchList";
 import Login from "./components/Login";
+import FanChat from "./Components/FanChat";
 
 function App() {
   const [token, setToken] = useState(
     localStorage.getItem("token")
   );
+
+  const [activeTab, setActiveTab] = useState("home");
 
   const handleLogin = (newToken) => {
     setToken(newToken);
@@ -16,15 +19,42 @@ function App() {
     setToken(null);
   };
 
+  
+
   return (
     <div>
       {!token ? (
         <Login onLogin={handleLogin} />
       ) : (
         <>
-          <button onClick={handleLogout}>Logout</button>
-          <MatchList token={token} />
-        </>
+    <div>
+        {activeTab === "home" && <MatchList token={token} />}
+
+        {activeTab === "chat" && (
+            <FanChat matchId={1} token={token} />
+        )}
+    </div>
+
+    <nav style={{
+        position: "fixed",
+        bottom: 0,
+        left: 0,
+        width: "100%",
+        display: "flex",
+        justifyContent: "space-around",
+        padding: "14px 0",
+        backgroundColor: "#111827",
+        color: "white"
+    }}>
+        <button onClick={() => setActiveTab("home")}>
+            🏏 Home
+        </button>
+
+        <button onClick={() => setActiveTab("chat")}>
+            💬 Chat
+        </button>
+    </nav>
+</>
       )}
     </div>
   );

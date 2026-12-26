@@ -6,6 +6,7 @@ const cors = require("cors");
 const pool = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const matchRoutes = require("./routes/matchRoutes");
+const chatRoutes = require("./routes/chatRoutes");
 
 const http = require("http");
 const { WebSocketServer } = require("ws");
@@ -286,6 +287,29 @@ wss.on("connection", async (ws, req) => {
 
 });
 
+function broadcastChat(matchId, message) {
+
+    wss.clients.forEach((client) => {
+
+        if (
+            client.readyState === 1 &&
+            client.matchId === String(matchId)
+        ) {
+
+            client.send(JSON.stringify({
+                type: "chat",
+                matchId: matchId,
+                message: message
+            }));
+
+        }
+
+    });
+
+}
+
+app.set("broadcastChat", broadcastChat);
+
 // Middlewares
 app.use(cors());
 app.use(express.json());
@@ -293,6 +317,8 @@ app.use(express.json());
 // Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/matches",matchRoutes);
+app.use("/api/matches/:id/chat", chatRoutes);
+
 
 app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
