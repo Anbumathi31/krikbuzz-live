@@ -38,6 +38,85 @@ function broadcastBall(matchId, ball) {
 
 }
 
+
+async function evaluatePredictions(matchId, innings, overNumber) {
+
+    const connection = await pool.getConnection();
+
+    try {
+
+        await connection.beginTransaction();
+
+        // Get all balls from the completed over
+        const [balls] = await connection.execute(
+            `SELECT total_runs
+             FROM balls
+             WHERE match_id = ?
+             AND innings = ?
+             AND over_number = ?`,
+            [matchId, innings, overNumber]
+        );
+
+        // Calculate actual runs in the over
+        const actualRuns = balls.reduce(
+            (total, ball) => total + Number(ball.total_runs),
+            0
+        );
+
+        // Get predictions that haven't been evaluated
+        const [predictions] = await connection.execute(
+            `SELECT id, bucket
+             FROM predictions
+             WHERE match_id = ?
+             AND innings = ?
+             AND over_number = ?
+             AND evaluated = FALSE
+             FOR UPDATE`,
+            [matchId, innings, overNumber]
+        );
+
+        for (const prediction of predictions) {
+
+            const [minRuns, maxRuns] =
+                prediction.bucket === "0-5"
+                    ? [0, 5]
+                    : prediction.bucket === "6-10"
+                    ? [6, 10]
+                    : [11, Infinity];
+
+            const isCorrect =
+                actualRuns >= minRuns &&
+                actualRuns <= maxRuns;
+
+            const points = isCorrect ? 10 : 0;
+
+            await connection.execute(
+                `UPDATE predictions
+                 SET points = ?, evaluated = TRUE
+                 WHERE id = ?`,
+                [points, prediction.id]
+            );
+        }
+
+        await connection.commit();
+
+        console.log(
+            `Predictions evaluated for over ${overNumber + 1}. Actual runs: ${actualRuns}`
+        );
+
+    } catch (error) {
+
+        await connection.rollback();
+        console.error("Prediction evaluation error:", error);
+
+    } finally {
+
+        connection.release();
+
+    }
+}
+
+
 async function saveAndBroadcastBall(ball) {
 
     try {
@@ -76,15 +155,27 @@ async function saveAndBroadcastBall(ball) {
         );
 
         const newBall = {
-            id: result.insertId,
-            ...ball
-        };
+    id: result.insertId,
+    ...ball
+};
 
-        broadcastBall(ball.match_id, newBall);
+// Evaluate predictions after the sixth delivery
+if (Number(ball.ball_number) === 6) {
 
-        console.log("New ball saved and broadcast:", ball.seq);
+    await evaluatePredictions(
+        ball.match_id,
+        ball.innings,
+        ball.over_number
+    );
 
-        return true;
+}
+
+// Broadcast the new ball
+broadcastBall(ball.match_id, newBall);
+
+console.log("New ball saved and broadcast:", ball.seq);
+
+return true;
 
     } catch (error) {
 

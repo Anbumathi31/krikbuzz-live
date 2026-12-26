@@ -137,4 +137,36 @@ const createPrediction = async (req, res) => {
     }
 };
 
-module.exports = { getAllMatches , createMatch, getMatchBalls, createPrediction};
+
+const getLeaderboard = async (req, res) => {
+    try {
+        const matchId = req.params.id;
+
+        const [leaderboard] = await pool.execute(
+            `SELECT
+                u.id AS user_id,
+                u.name,
+                COALESCE(SUM(p.points), 0) AS total_points
+             FROM predictions p
+             JOIN users u ON p.user_id = u.id
+             WHERE p.match_id = ?
+             GROUP BY u.id, u.name
+             ORDER BY total_points DESC, u.name ASC`,
+            [matchId]
+        );
+
+        res.status(200).json({
+            leaderboard
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        res.status(500).json({
+            message: "Failed to fetch leaderboard"
+        });
+    }
+};
+
+
+module.exports = { getAllMatches , createMatch, getMatchBalls, createPrediction, getLeaderboard};

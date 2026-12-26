@@ -1,6 +1,7 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import PredictionForm from "./PredictionForm";
+import Leaderboard from "./Leaderboard";
 
 const MatchList = ({ token }) => {
 
@@ -249,6 +250,11 @@ const MatchList = ({ token }) => {
                 />
 
             )}
+
+            {selectedMatch && (
+    <Leaderboard matchId={selectedMatch.id} />
+)}
+
 
             {/* Ball Feed */}
             {selectedMatch && (
