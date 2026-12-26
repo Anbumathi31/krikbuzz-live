@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import PredictionForm from "./PredictionForm";
 
 
-const MatchList = () => {
+const MatchList = ({token}) => {
 
     const [matches, setMatches] = useState([]);
     const [selectedMatch, setSelectedMatch] = useState(null);
@@ -268,6 +269,13 @@ const currentRunRate = legalBalls > 0
 
         <div ref={ballFeedEndRef}></div>
     </div>
+)}
+
+{selectedMatch && (
+  <PredictionForm
+    matchId={selectedMatch.id}
+    token={token}
+  />
 )}
         </div>
     );
