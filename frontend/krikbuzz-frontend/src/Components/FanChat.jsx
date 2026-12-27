@@ -2,7 +2,7 @@
 import React, { useEffect, useState, useRef } from "react";
 
 const API_BASE_URL = "https://krikbuzz-live-0x2b.onrender.com";
-const WS_BASE_URL = API_BASE_URL.replace(/^https/, "wss");
+const WS_BASE_URL = API_BASE_URL.replace(/^https/, "wss").replace(/^http/, "ws");
 
 const FanChat = ({ matchId, token }) => {
     const [messages, setMessages] = useState([]);
@@ -13,13 +13,8 @@ const FanChat = ({ matchId, token }) => {
     const socketRef = useRef(null);
     const messagesEndRef = useRef(null);
 
-    // Load only the selected match's messages
+    // Fetch previous messages
     useEffect(() => {
-        let active = true;
-
-        setMessages([]);
-        setError("");
-
         const fetchMessages = async () => {
             try {
                 const response = await fetch(
@@ -34,26 +29,22 @@ const FanChat = ({ matchId, token }) => {
                 const data = await response.json();
 
                 if (!response.ok) {
-                    throw new Error(data.message || "Could not load messages");
+                    setError(data.message || "Could not load messages");
+                    return;
                 }
 
-                if (active) {
-                    setMessages(data.messages || []);
-                }
+                setMessages(data.messages || []);
 
             } catch (error) {
-                if (active) setError(error.message);
+                console.error("Failed to fetch chat:", error);
+                setError("Unable to connect to chat server");
             }
         };
 
         fetchMessages();
-
-        return () => {
-            active = false;
-        };
     }, [matchId, token]);
 
-    // Match-specific WebSocket
+    // WebSocket connection
     useEffect(() => {
         const socket = new WebSocket(
             `${WS_BASE_URL}/ws?matchId=${matchId}&since=0`
@@ -61,49 +52,32 @@ const FanChat = ({ matchId, token }) => {
 
         socketRef.current = socket;
 
-        socket.onopen = () => {
-            socket.send(JSON.stringify({
-                type: "authenticate",
-                token
-            }));
-        };
-
         socket.onmessage = (event) => {
             try {
                 const data = JSON.parse(event.data);
 
-                if (
-                    data.type === "chat" &&
-                    String(data.matchId) === String(matchId) &&
-                    data.message
-                ) {
-                    setMessages(previous => {
-                        const exists = previous.some(
-                            message => String(message.id) === String(data.message.id)
+                if (data.type === "chat" && data.message) {
+                    setMessages((prev) => {
+                        const exists = prev.some(
+                            (message) => message.id === data.message.id
                         );
 
-                        return exists
-                            ? previous
-                            : [...previous, data.message];
+                        return exists ? prev : [...prev, data.message];
                     });
                 }
             } catch (error) {
-                console.error("Chat WebSocket error:", error);
+                console.error("WebSocket message error:", error);
             }
         };
 
         socket.onerror = (error) => {
-            console.error("Chat socket error:", error);
+            console.error("Chat WebSocket error:", error);
         };
 
         return () => {
             socket.close();
-
-            if (socketRef.current === socket) {
-                socketRef.current = null;
-            }
         };
-    }, [matchId, token]);
+    }, [matchId]);
 
     // Scroll to latest message
     useEffect(() => {
@@ -116,9 +90,7 @@ const FanChat = ({ matchId, token }) => {
     const handleSendMessage = async (e) => {
         e.preventDefault();
 
-        const messageText = newMessage.trim();
-
-        if (!messageText || sending) return;
+        if (!newMessage.trim() || sending) return;
 
         setSending(true);
         setError("");
@@ -133,7 +105,7 @@ const FanChat = ({ matchId, token }) => {
                         Authorization: `Bearer ${token}`
                     },
                     body: JSON.stringify({
-                        text: messageText
+                        text: newMessage.trim()
                     })
                 }
             );
@@ -141,27 +113,27 @@ const FanChat = ({ matchId, token }) => {
             const data = await response.json();
 
             if (!response.ok) {
-                throw new Error(data.message || "Failed to send message");
+                setError(data.message || "Failed to send message");
+                return;
             }
 
             const sentMessage = data.chat || data.message;
 
             if (sentMessage) {
-                setMessages(previous => {
-                    const exists = previous.some(
-                        message => String(message.id) === String(sentMessage.id)
+                setMessages((prev) => {
+                    const exists = prev.some(
+                        (message) => message.id === sentMessage.id
                     );
 
-                    return exists
-                        ? previous
-                        : [...previous, sentMessage];
+                    return exists ? prev : [...prev, sentMessage];
                 });
             }
 
             setNewMessage("");
 
         } catch (error) {
-            setError(error.message);
+            console.error("Chat sending error:", error);
+            setError("Server connection failed");
         } finally {
             setSending(false);
         }
@@ -169,116 +141,73 @@ const FanChat = ({ matchId, token }) => {
 
     return (
         <div style={{
-            width: "100%",
             maxWidth: "600px",
             margin: "auto",
-            height: "500px",
+            height: "85vh",
             display: "flex",
             flexDirection: "column",
-            border: "1px solid #334155",
+            border: "1px solid #ddd",
             borderRadius: "12px",
-            overflow: "hidden",
-            background: "#0f172a"
+            overflow: "hidden"
         }}>
 
             <div style={{
-                background: "#1e3a5f",
+                backgroundColor: "#111827",
                 color: "white",
-                padding: "15px"
+                padding: "18px"
             }}>
-                <h2 style={{ margin: 0 }}>💬 Match Fan Chat</h2>
-                <p style={{ margin: "5px 0 0", color: "#bfdbfe" }}>
-                    Match ID: {matchId} · Discuss this match with other fans
-                </p>
+                <h2>💬 Fan Chat</h2>
+                <p>Discuss the live match with other fans</p>
             </div>
 
             <div style={{
                 flex: 1,
                 padding: "15px",
                 overflowY: "auto",
-                background: "#111827"
+                backgroundColor: "#f3f4f6"
             }}>
-                {messages.length === 0 && (
-                    <p style={{
-                        textAlign: "center",
-                        color: "#94a3b8"
-                    }}>
-                        No messages yet. Start the conversation!
-                    </p>
-                )}
-
-                {messages.map(message => (
+                {messages.map((message) => (
                     <div key={message.id} style={{
-                        background: "#1e293b",
-                        padding: "10px 12px",
+                        backgroundColor: "white",
+                        padding: "10px",
                         marginBottom: "10px",
-                        borderRadius: "8px",
-                        color: "white"
+                        borderRadius: "8px"
                     }}>
-                        <strong style={{ color: "#60a5fa" }}>
-                            {message.name}
-                        </strong>
-
-                        <p style={{
-                            margin: "5px 0",
-                            overflowWrap: "anywhere"
-                        }}>
-                            {message.message}
-                        </p>
+                        <strong>{message.name}</strong>
+                        <p>{message.message}</p>
                     </div>
                 ))}
 
                 <div ref={messagesEndRef} />
             </div>
 
-            {error && (
-                <p style={{
-                    color: "#fca5a5",
-                    background: "#450a0a",
-                    margin: 0,
-                    padding: "8px"
-                }}>
-                    {error}
-                </p>
-            )}
-
             <form onSubmit={handleSendMessage} style={{
                 display: "flex",
                 padding: "12px",
                 gap: "8px",
-                background: "#1e293b"
+                backgroundColor: "white"
             }}>
                 <input
                     type="text"
                     placeholder="Type your message..."
                     value={newMessage}
-                    maxLength={500}
-                    onChange={e => setNewMessage(e.target.value)}
+                    onChange={(e) => setNewMessage(e.target.value)}
                     style={{
                         flex: 1,
-                        minWidth: 0,
                         padding: "12px",
                         borderRadius: "8px",
-                        border: "1px solid #475569",
-                        background: "#0f172a",
-                        color: "white"
+                        border: "1px solid #ccc"
                     }}
                 />
 
-                <button
-                    type="submit"
-                    disabled={sending || !newMessage.trim()}
-                    style={{
-                        padding: "10px 16px",
-                        background: "#2563eb",
-                        color: "white",
-                        border: "none",
-                        borderRadius: "8px",
-                        cursor: "pointer"
-                    }}>
-                    {sending ? "..." : "Send"}
+                <button type="submit" disabled={sending}>
+                    {sending ? "Sending..." : "Send"}
                 </button>
             </form>
+
+            {error && (
+                <p style={{ color: "red", padding: "8px" }}>{error}</p>
+            )}
         </div>
     );
 };
