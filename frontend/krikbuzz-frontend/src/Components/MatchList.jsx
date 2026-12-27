@@ -20,19 +20,52 @@ const MatchList = ({ token }) => {
     const socketRef = useRef(null);
     const lastSeqRef = useRef(0);
     const reconnectTimerRef = useRef(null);
-    const ballFeedRef = useRef(null);
 
     const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-    // Check logged-in user's role
-    let user = {};
-    try {
-        user = JSON.parse(localStorage.getItem("user") || "{}");
-    } catch {
-        user = {};
-    }
+    // Get user role from localStorage or JWT
+    const getUserRole = () => {
+        try {
+            const savedUser = JSON.parse(
+                localStorage.getItem("user") || "{}"
+            );
 
-    const isAdmin = user.role === "admin";
+            const role =
+                savedUser.role ||
+                savedUser.user?.role ||
+                savedUser.data?.role;
+
+            if (role) return String(role).toLowerCase();
+
+            const savedToken = token || localStorage.getItem("token");
+
+            if (savedToken) {
+                const base64 = savedToken.split(".")[1]
+                    .replace(/-/g, "+")
+                    .replace(/_/g, "/");
+
+                const payload = JSON.parse(atob(base64));
+
+                return String(
+                    payload.role ||
+                    payload.user?.role ||
+                    payload.authority ||
+                    ""
+                ).toLowerCase();
+            }
+        } catch (error) {
+            console.log("Role check:", error);
+        }
+
+        return "";
+    };
+
+    const isAdmin = getUserRole() === "admin";
+
+    const authHeaders = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token || localStorage.getItem("token")}`
+    };
 
     // Score calculations
     const totalRuns = balls.reduce(
@@ -40,9 +73,12 @@ const MatchList = ({ token }) => {
     );
 
     const totalWickets = balls.filter(
-        ball => Number(ball.is_wicket) === 1 || ball.is_wicket === true
+        ball =>
+            Number(ball.is_wicket) === 1 ||
+            ball.is_wicket === true
     ).length;
 
+    // Use the existing database field
     const legalBalls = balls.filter(
         ball => Number(ball.extra_runs || 0) === 0
     ).length;
@@ -54,13 +90,15 @@ const MatchList = ({ token }) => {
         ? ((totalRuns * 6) / legalBalls).toFixed(2)
         : "0.00";
 
-    const lastBall = balls.length ? balls[balls.length - 1] : null;
+    const lastBall = balls.length
+        ? balls[balls.length - 1]
+        : null;
 
     const nextOver = lastBall
         ? Number(lastBall.over_number) + 1
         : 0;
 
-    // Group deliveries by over
+    // Group balls by over
     const overSummaries = Object.values(
         balls.reduce((groups, ball) => {
             const overNumber = Number(ball.over_number);
@@ -81,27 +119,28 @@ const MatchList = ({ token }) => {
                 Number(ball.is_wicket) === 1 ||
                 ball.is_wicket === true
             ) {
-                groups[overNumber].wickets += 1;
+                groups[overNumber].wickets++;
             }
 
             return groups;
         }, {})
     ).sort((a, b) => b.over - a.over);
 
-    const authHeaders = {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-    };
-
+    // Load matches
     const fetchMatches = async () => {
         try {
             const response = await fetch(`${API}/api/matches`);
             const data = await response.json();
+
             setMatches(data.matches || []);
         } catch (error) {
             console.log("Match loading error:", error);
         }
     };
+
+    useEffect(() => {
+        fetchMatches();
+    }, []);
 
     // Admin: create match
     const handleCreateMatch = async (e) => {
@@ -154,7 +193,8 @@ const MatchList = ({ token }) => {
                 return;
             }
 
-            alert(data.message || `Match ${action}ed`);
+            alert(data.message || "Match updated");
+
             await fetchMatches();
 
             if (selectedMatch?.id === matchId) {
@@ -168,33 +208,50 @@ const MatchList = ({ token }) => {
         }
     };
 
-    // Logout
-    const handleLogout = () => {
-        if (reconnectTimerRef.current) {
-            clearTimeout(reconnectTimerRef.current);
-        }
+    // Merge balls without duplicates
+    const mergeBalls = (previous, incoming) => {
+        const ballMap = new Map();
 
-        if (socketRef.current) {
-            socketRef.current.onclose = null;
-            socketRef.current.close();
-        }
+        [...previous, ...incoming].forEach(ball => {
+            const key = ball.seq ?? ball.id;
 
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-        window.location.reload();
+            if (key !== undefined && key !== null) {
+                ballMap.set(String(key), ball);
+            }
+        });
+
+        return [...ballMap.values()].sort(
+            (a, b) => Number(a.seq || 0) - Number(b.seq || 0)
+        );
     };
 
-    useEffect(() => {
-        fetchMatches();
-    }, []);
+    // Fetch all balls from backend
+    const refreshBalls = async (matchId) => {
+        try {
+            const response = await fetch(
+                `${API}/api/matches/${matchId}/balls`
+            );
 
-    useEffect(() => {
-        if (ballFeedRef.current) {
-            ballFeedRef.current.scrollTop = 0;
+            const data = await response.json();
+
+            if (!response.ok) return;
+
+            const latestBalls = data.balls || [];
+
+            setBalls(previous => mergeBalls(previous, latestBalls));
+
+            if (latestBalls.length) {
+                lastSeqRef.current = Math.max(
+                    lastSeqRef.current,
+                    ...latestBalls.map(ball => Number(ball.seq || 0))
+                );
+            }
+        } catch (error) {
+            console.log("Ball refresh error:", error);
         }
-    }, [balls]);
+    };
 
-    // WebSocket connection
+    // WebSocket
     const connectWebSocket = (matchId) => {
         if (socketRef.current) {
             socketRef.current.onclose = null;
@@ -214,38 +271,46 @@ const MatchList = ({ token }) => {
 
             socket.send(JSON.stringify({
                 type: "authenticate",
-                token
+                token: token || localStorage.getItem("token")
             }));
         };
 
         socket.onmessage = (event) => {
-            const message = JSON.parse(event.data);
+            try {
+                const message = JSON.parse(event.data);
 
-            if (message.type === "ball") {
-                const incomingSeq = Number(message.seq);
+                if (message.type === "ball") {
+                    const incomingSeq = Number(message.seq);
 
-                if (incomingSeq <= lastSeqRef.current) return;
+                    if (incomingSeq <= lastSeqRef.current) return;
 
-                lastSeqRef.current = incomingSeq;
+                    lastSeqRef.current = incomingSeq;
 
-                setBalls(previous => [...previous, message.ball]);
-            }
+                    setBalls(previous =>
+                        mergeBalls(previous, [message.ball])
+                    );
+                }
 
-            if (message.type === "prediction_result") {
-                setPredictionResult(message.result);
-            }
+                if (message.type === "prediction_result") {
+                    setPredictionResult(message.result);
+                }
 
-            if (message.type === "authentication_error") {
-                console.error(message.message);
+                if (message.type === "authentication_error") {
+                    console.error(message.message);
+                }
+            } catch (error) {
+                console.log("WebSocket message error:", error);
             }
         };
 
         socket.onclose = () => {
             setLiveStatus("Disconnected");
 
-            reconnectTimerRef.current = setTimeout(() => {
-                connectWebSocket(matchId);
-            }, 3000);
+            if (socketRef.current === socket) {
+                reconnectTimerRef.current = setTimeout(() => {
+                    connectWebSocket(matchId);
+                }, 3000);
+            }
         };
 
         socket.onerror = (error) => {
@@ -254,7 +319,7 @@ const MatchList = ({ token }) => {
         };
     };
 
-    // Select match and load previous deliveries
+    // Select match
     const handleMatchClick = async (match) => {
         if (reconnectTimerRef.current) {
             clearTimeout(reconnectTimerRef.current);
@@ -263,37 +328,53 @@ const MatchList = ({ token }) => {
         if (socketRef.current) {
             socketRef.current.onclose = null;
             socketRef.current.close();
+            socketRef.current = null;
         }
 
         setSelectedMatch(match);
         setLiveStatus("Connecting...");
         setPredictionResult(null);
-        lastSeqRef.current = 0;
         setBalls([]);
+        lastSeqRef.current = 0;
 
-        try {
-            const response = await fetch(
-                `${API}/api/matches/${match.id}/balls`
-            );
-
-            const data = await response.json();
-            const fetchedBalls = data.balls || [];
-
-            setBalls(fetchedBalls);
-
-            const lastSeq = fetchedBalls.length
-                ? Math.max(...fetchedBalls.map(ball => Number(ball.seq)))
-                : 0;
-
-            lastSeqRef.current = lastSeq;
-            connectWebSocket(match.id);
-        } catch (error) {
-            console.log(error);
-            setLiveStatus("Connection error");
-        }
+        await refreshBalls(match.id);
+        connectWebSocket(match.id);
     };
 
+    // Poll backend every 3 seconds as backup
+    useEffect(() => {
+        if (!selectedMatch) return;
+
+        const interval = setInterval(() => {
+            refreshBalls(selectedMatch.id);
+        }, 3000);
+
+        return () => clearInterval(interval);
+    }, [selectedMatch?.id]);
+
+    // Back to match list
     const handleBack = () => {
+        if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current);
+        }
+
+        if (socketRef.current) {
+            socketRef.current.onclose = null;
+            socketRef.current.close();
+            socketRef.current = null;
+        }
+
+        setSelectedMatch(null);
+        setBalls([]);
+        setPredictionResult(null);
+        lastSeqRef.current = 0;
+        setLiveStatus("Disconnected");
+
+        fetchMatches();
+    };
+
+    // Logout
+    const handleLogout = () => {
         if (reconnectTimerRef.current) {
             clearTimeout(reconnectTimerRef.current);
         }
@@ -303,12 +384,9 @@ const MatchList = ({ token }) => {
             socketRef.current.close();
         }
 
-        setSelectedMatch(null);
-        setBalls([]);
-        setPredictionResult(null);
-        lastSeqRef.current = 0;
-        setLiveStatus("Disconnected");
-        fetchMatches();
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        window.location.reload();
     };
 
     useEffect(() => {
@@ -334,19 +412,28 @@ const MatchList = ({ token }) => {
     };
 
     const dropdownStyle = {
-        background: "#172338",
-        border: "1px solid #475569",
-        borderRadius: "12px",
-        padding: "15px",
-        marginBottom: "15px",
-        color: "#ffffff"
+        ...cardStyle,
+        padding: "15px"
     };
 
-    const summaryStyle = {
+    const adminButtonStyle = {
+        background: "#16a34a",
+        color: "#ffffff",
+        border: "none",
+        padding: "10px 14px",
+        borderRadius: "8px",
         cursor: "pointer",
-        fontSize: "17px",
-        fontWeight: "bold",
-        color: "#ffffff"
+        fontWeight: "bold"
+    };
+
+    const inputStyle = {
+        padding: "11px",
+        borderRadius: "8px",
+        border: "1px solid #475569",
+        background: "#0b1220",
+        color: "#ffffff",
+        width: "100%",
+        boxSizing: "border-box"
     };
 
     return (
@@ -368,14 +455,14 @@ const MatchList = ({ token }) => {
             }}>
                 <div>
                     <h1 style={{ margin: 0, fontSize: "25px" }}>
-                        🏏 Krikbuzz <span style={{ color: "#22c55e" }}>Live</span>
+                        🏏 Krikbuzz
+                        <span style={{ color: "#22c55e" }}> Live</span>
                     </h1>
 
                     <p style={{
                         color: "#94a3b8",
                         fontSize: "11px",
-                        letterSpacing: "1px",
-                        margin: "5px 0 0"
+                        letterSpacing: "1px"
                     }}>
                         YOUR LIVE CRICKET CENTRE
                     </p>
@@ -388,8 +475,7 @@ const MatchList = ({ token }) => {
                             color: "#ffffff",
                             border: "1px solid #334155",
                             padding: "9px 12px",
-                            borderRadius: "8px",
-                            cursor: "pointer"
+                            borderRadius: "8px"
                         }}>
                             ← Matches
                         </button>
@@ -401,7 +487,6 @@ const MatchList = ({ token }) => {
                         border: "none",
                         padding: "9px 12px",
                         borderRadius: "8px",
-                        cursor: "pointer",
                         fontWeight: "bold"
                     }}>
                         Logout
@@ -418,10 +503,13 @@ const MatchList = ({ token }) => {
                         Select a match to enter the live match centre.
                     </p>
 
-                    {/* ADMIN ONLY: CREATE MATCH */}
+                    {/* ADMIN CREATE MATCH */}
                     {isAdmin && (
                         <details style={dropdownStyle}>
-                            <summary style={summaryStyle}>
+                            <summary style={{
+                                cursor: "pointer",
+                                fontWeight: "bold"
+                            }}>
                                 ➕ Create New Match
                             </summary>
 
@@ -517,7 +605,7 @@ const MatchList = ({ token }) => {
                                 </span>
                             </div>
 
-                            {/* ADMIN ONLY: START / END */}
+                            {/* ADMIN START / END */}
                             {isAdmin && (
                                 <div style={{
                                     display: "flex",
@@ -526,7 +614,9 @@ const MatchList = ({ token }) => {
                                 }}>
                                     {match.status === "upcoming" && (
                                         <button
-                                            onClick={() => handleMatchAction(match.id, "start")}
+                                            onClick={() =>
+                                                handleMatchAction(match.id, "start")
+                                            }
                                             style={adminButtonStyle}
                                         >
                                             Start Match
@@ -535,7 +625,9 @@ const MatchList = ({ token }) => {
 
                                     {match.status === "live" && (
                                         <button
-                                            onClick={() => handleMatchAction(match.id, "end")}
+                                            onClick={() =>
+                                                handleMatchAction(match.id, "end")
+                                            }
                                             style={{
                                                 ...adminButtonStyle,
                                                 background: "#dc2626"
@@ -548,16 +640,13 @@ const MatchList = ({ token }) => {
                             )}
                         </div>
                     ))}
-
-                    {matches.length === 0 && (
-                        <p>No matches available.</p>
-                    )}
                 </>
             )}
 
             {/* SELECTED MATCH */}
             {selectedMatch && (
                 <>
+                    {/* SCOREBOARD */}
                     <div style={{
                         background: "linear-gradient(145deg, #162b46, #101a2d)",
                         border: "1px solid #29415f",
@@ -580,13 +669,12 @@ const MatchList = ({ token }) => {
 
                         <h1 style={{
                             fontSize: "clamp(42px, 10vw, 58px)",
-                            margin: "12px 0",
-                            fontWeight: "800"
+                            margin: "12px 0"
                         }}>
                             {totalRuns}/{totalWickets}
                         </h1>
 
-                        <p style={{ fontWeight: "700", fontSize: "16px" }}>
+                        <p style={{ fontWeight: "bold", fontSize: "16px" }}>
                             Overs {overs}.{remainingBalls}
                         </p>
 
@@ -616,19 +704,20 @@ const MatchList = ({ token }) => {
                                     CONNECTION
                                 </p>
                                 <h3 style={{
-                                    fontSize: "14px",
                                     color: liveStatus === "Connected"
-                                        ? "#4ade80" : "#facc15"
+                                        ? "#4ade80" : "#facc15",
+                                    fontSize: "14px"
                                 }}>
                                     {liveStatus}
                                 </h3>
                             </div>
                         </div>
 
-                        {/* ADMIN ONLY: END MATCH */}
                         {isAdmin && selectedMatch.status === "live" && (
                             <button
-                                onClick={() => handleMatchAction(selectedMatch.id, "end")}
+                                onClick={() =>
+                                    handleMatchAction(selectedMatch.id, "end")
+                                }
                                 style={{
                                     ...adminButtonStyle,
                                     background: "#dc2626",
@@ -648,7 +737,7 @@ const MatchList = ({ token }) => {
 
                         {overSummaries.length === 0 && (
                             <p style={{ color: "#94a3b8" }}>
-                                No deliveries available yet.
+                                Waiting for deliveries...
                             </p>
                         )}
 
@@ -681,11 +770,10 @@ const MatchList = ({ token }) => {
                                             Number(ball.is_wicket) === 1 ||
                                             ball.is_wicket === true;
 
-                                        const runs = Number(ball.total_runs || 0);
-
                                         return (
                                             <span
                                                 key={ball.id || ball.seq || index}
+                                                title={ball.commentary || ""}
                                                 style={{
                                                     width: "36px",
                                                     height: "36px",
@@ -696,15 +784,14 @@ const MatchList = ({ token }) => {
                                                     fontWeight: "bold",
                                                     background: wicket
                                                         ? "#dc2626"
-                                                        : runs === 4
+                                                        : Number(ball.total_runs) === 4
                                                         ? "#15803d"
-                                                        : runs === 6
+                                                        : Number(ball.total_runs) === 6
                                                         ? "#7c3aed"
                                                         : "#334155"
                                                 }}
-                                                title={ball.commentary || ""}
                                             >
-                                                {wicket ? "W" : runs}
+                                                {wicket ? "W" : ball.total_runs}
                                             </span>
                                         );
                                     })}
@@ -715,7 +802,10 @@ const MatchList = ({ token }) => {
 
                     {/* PREDICTIONS */}
                     <details style={dropdownStyle}>
-                        <summary style={summaryStyle}>
+                        <summary style={{
+                            cursor: "pointer",
+                            fontWeight: "bold"
+                        }}>
                             🎯 Match Predictions
                         </summary>
 
@@ -731,7 +821,10 @@ const MatchList = ({ token }) => {
 
                     {/* LEADERBOARD */}
                     <details style={dropdownStyle}>
-                        <summary style={summaryStyle}>
+                        <summary style={{
+                            cursor: "pointer",
+                            fontWeight: "bold"
+                        }}>
                             🏆 Leaderboard
                         </summary>
 
@@ -746,86 +839,58 @@ const MatchList = ({ token }) => {
                             🏏 Ball by Ball
                         </h2>
 
-                        <div
-                            ref={ballFeedRef}
-                            style={{
-                                maxHeight: "400px",
-                                overflowY: "auto",
-                                paddingRight: "3px"
-                            }}
-                        >
-                            {[...balls].reverse().map((ball, index) => {
-                                const wicket =
-                                    Number(ball.is_wicket) === 1 ||
-                                    ball.is_wicket === true;
+                        {[...balls].reverse().map((ball, index) => {
+                            const wicket =
+                                Number(ball.is_wicket) === 1 ||
+                                ball.is_wicket === true;
 
-                                return (
-                                    <div
-                                        key={ball.id || ball.seq || index}
-                                        style={{
-                                            ...cardStyle,
-                                            display: "flex",
-                                            alignItems: "center",
-                                            gap: "13px"
-                                        }}
-                                    >
-                                        <div style={{
-                                            minWidth: "43px",
-                                            height: "43px",
-                                            borderRadius: "50%",
-                                            background: wicket
-                                                ? "#7f1d1d"
-                                                : Number(ball.total_runs) >= 4
-                                                ? "#14532d" : "#263750",
-                                            display: "flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            fontWeight: "bold"
-                                        }}>
-                                            {wicket ? "W" : ball.total_runs}
-                                        </div>
+                            return (
+                                <div key={ball.id || ball.seq || index}
+                                    style={{
+                                        ...cardStyle,
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "13px"
+                                    }}>
 
-                                        <div style={{ flex: 1 }}>
-                                            <strong style={{ fontSize: "13px" }}>
-                                                Over {Number(ball.over_number) + 1}.
-                                                {ball.ball_number}
-                                            </strong>
-
-                                            <p style={{
-                                                margin: "5px 0 0",
-                                                color: "#cbd5e1",
-                                                fontSize: "13px"
-                                            }}>
-                                                {ball.commentary}
-                                            </p>
-                                        </div>
+                                    <div style={{
+                                        minWidth: "43px",
+                                        height: "43px",
+                                        borderRadius: "50%",
+                                        background: wicket
+                                            ? "#7f1d1d"
+                                            : Number(ball.total_runs) >= 4
+                                            ? "#14532d" : "#263750",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        fontWeight: "bold"
+                                    }}>
+                                        {wicket ? "W" : ball.total_runs}
                                     </div>
-                                );
-                            })}
-                        </div>
+
+                                    <div style={{ flex: 1 }}>
+                                        <strong style={{ fontSize: "13px" }}>
+                                            Over {Number(ball.over_number) + 1}.
+                                            {ball.ball_number}
+                                        </strong>
+
+                                        <p style={{
+                                            margin: "5px 0 0",
+                                            color: "#cbd5e1",
+                                            fontSize: "13px"
+                                        }}>
+                                            {ball.commentary}
+                                        </p>
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </section>
                 </>
             )}
         </div>
     );
-};
-
-const inputStyle = {
-    padding: "11px",
-    borderRadius: "8px",
-    border: "1px solid #475569",
-    background: "#0b1220",
-    color: "#ffffff"
-};
-
-const adminButtonStyle = {
-    background: "#16a34a",
-    color: "#ffffff",
-    border: "none",
-    padding: "10px 14px",
-    borderRadius: "8px",
-    cursor: "pointer",
-    fontWeight: "bold"
 };
 
 export default MatchList;
