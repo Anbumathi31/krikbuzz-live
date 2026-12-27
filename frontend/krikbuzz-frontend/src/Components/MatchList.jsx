@@ -2,7 +2,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import PredictionForm from "./PredictionForm";
 import Leaderboard from "./Leaderboard";
-import LiveScoreboard from "./LiveScoreboard";
 
 const MatchList = ({ token }) => {
     const [matches, setMatches] = useState([]);
@@ -11,13 +10,12 @@ const MatchList = ({ token }) => {
     const [liveStatus, setLiveStatus] = useState("Disconnected");
     const [predictionResult, setPredictionResult] = useState(null);
 
-    const [showCreate, setShowCreate] = useState(false);
-    const [team1, setTeam1] = useState("");
-    const [team2, setTeam2] = useState("");
-    const [venue, setVenue] = useState("");
-    const [format, setFormat] = useState("T20");
-    const [actionMessage, setActionMessage] = useState("");
-    const [busy, setBusy] = useState(false);
+    const [newMatch, setNewMatch] = useState({
+        team1: "",
+        team2: "",
+        venue: "",
+        match_format: "T20"
+    });
 
     const socketRef = useRef(null);
     const lastSeqRef = useRef(0);
@@ -26,9 +24,17 @@ const MatchList = ({ token }) => {
 
     const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-    // Temporary admin UI visibility for demo
-    const isAdmin = true;
+    // Check logged-in user's role
+    let user = {};
+    try {
+        user = JSON.parse(localStorage.getItem("user") || "{}");
+    } catch {
+        user = {};
+    }
 
+    const isAdmin = user.role === "admin";
+
+    // Score calculations
     const totalRuns = balls.reduce(
         (total, ball) => total + Number(ball.total_runs || 0), 0
     );
@@ -54,6 +60,34 @@ const MatchList = ({ token }) => {
         ? Number(lastBall.over_number) + 1
         : 0;
 
+    // Group deliveries by over
+    const overSummaries = Object.values(
+        balls.reduce((groups, ball) => {
+            const overNumber = Number(ball.over_number);
+
+            if (!groups[overNumber]) {
+                groups[overNumber] = {
+                    over: overNumber,
+                    deliveries: [],
+                    runs: 0,
+                    wickets: 0
+                };
+            }
+
+            groups[overNumber].deliveries.push(ball);
+            groups[overNumber].runs += Number(ball.total_runs || 0);
+
+            if (
+                Number(ball.is_wicket) === 1 ||
+                ball.is_wicket === true
+            ) {
+                groups[overNumber].wickets += 1;
+            }
+
+            return groups;
+        }, {})
+    ).sort((a, b) => b.over - a.over);
+
     const authHeaders = {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`
@@ -64,76 +98,49 @@ const MatchList = ({ token }) => {
             const response = await fetch(`${API}/api/matches`);
             const data = await response.json();
             setMatches(data.matches || []);
-
-            if (selectedMatch) {
-                const updated = (data.matches || []).find(
-                    match => String(match.id) === String(selectedMatch.id)
-                );
-                if (updated) setSelectedMatch(updated);
-            }
         } catch (error) {
-            console.error("Match fetch error:", error);
+            console.log("Match loading error:", error);
         }
     };
 
-    useEffect(() => {
-        fetchMatches();
-    }, []);
-
-    useEffect(() => {
-        if (ballFeedRef.current) {
-            ballFeedRef.current.scrollTop = 0;
-        }
-    }, [balls]);
-
+    // Admin: create match
     const handleCreateMatch = async (e) => {
         e.preventDefault();
-        setBusy(true);
-        setActionMessage("");
 
         try {
             const response = await fetch(`${API}/api/matches`, {
                 method: "POST",
                 headers: authHeaders,
-                body: JSON.stringify({
-                    team1,
-                    team2,
-                    venue,
-                    match_format: format
-                })
+                body: JSON.stringify(newMatch)
             });
 
             const data = await response.json();
 
             if (!response.ok) {
-                throw new Error(data.message || "Could not create match");
+                alert(data.message || "Could not create match");
+                return;
             }
 
-            setActionMessage(`Match created successfully! ID: ${data.matchId}`);
-            setTeam1("");
-            setTeam2("");
-            setVenue("");
-            setShowCreate(false);
-            await fetchMatches();
+            alert("Match created successfully!");
 
+            setNewMatch({
+                team1: "",
+                team2: "",
+                venue: "",
+                match_format: "T20"
+            });
+
+            fetchMatches();
         } catch (error) {
-            setActionMessage(error.message);
-        } finally {
-            setBusy(false);
+            alert("Server connection failed");
         }
     };
 
-    const handleMatchAction = async (match, action) => {
-        if (!window.confirm(
-            `${action === "start" ? "Start" : "End"} ${match.team1} vs ${match.team2}?`
-        )) return;
-
-        setBusy(true);
-        setActionMessage("");
-
+    // Admin: start or end match
+    const handleMatchAction = async (matchId, action) => {
         try {
             const response = await fetch(
-                `${API}/api/matches/${match.id}/${action}`,
+                `${API}/api/matches/${matchId}/${action}`,
                 {
                     method: "POST",
                     headers: authHeaders
@@ -143,19 +150,25 @@ const MatchList = ({ token }) => {
             const data = await response.json();
 
             if (!response.ok) {
-                throw new Error(data.message || "Action failed");
+                alert(data.message || "Action failed");
+                return;
             }
 
-            setActionMessage(data.message);
+            alert(data.message || `Match ${action}ed`);
             await fetchMatches();
 
+            if (selectedMatch?.id === matchId) {
+                setSelectedMatch(previous => ({
+                    ...previous,
+                    status: action === "start" ? "live" : "completed"
+                }));
+            }
         } catch (error) {
-            setActionMessage(error.message);
-        } finally {
-            setBusy(false);
+            alert("Server connection failed");
         }
     };
 
+    // Logout
     const handleLogout = () => {
         if (reconnectTimerRef.current) {
             clearTimeout(reconnectTimerRef.current);
@@ -171,6 +184,17 @@ const MatchList = ({ token }) => {
         window.location.reload();
     };
 
+    useEffect(() => {
+        fetchMatches();
+    }, []);
+
+    useEffect(() => {
+        if (ballFeedRef.current) {
+            ballFeedRef.current.scrollTop = 0;
+        }
+    }, [balls]);
+
+    // WebSocket connection
     const connectWebSocket = (matchId) => {
         if (socketRef.current) {
             socketRef.current.onclose = null;
@@ -187,6 +211,7 @@ const MatchList = ({ token }) => {
 
         socket.onopen = () => {
             setLiveStatus("Connected");
+
             socket.send(JSON.stringify({
                 type: "authenticate",
                 token
@@ -202,34 +227,42 @@ const MatchList = ({ token }) => {
                 if (incomingSeq <= lastSeqRef.current) return;
 
                 lastSeqRef.current = incomingSeq;
+
                 setBalls(previous => [...previous, message.ball]);
             }
 
             if (message.type === "prediction_result") {
                 setPredictionResult(message.result);
             }
+
+            if (message.type === "authentication_error") {
+                console.error(message.message);
+            }
         };
 
         socket.onclose = () => {
             setLiveStatus("Disconnected");
-            reconnectTimerRef.current = setTimeout(
-                () => connectWebSocket(matchId), 3000
-            );
+
+            reconnectTimerRef.current = setTimeout(() => {
+                connectWebSocket(matchId);
+            }, 3000);
         };
 
-        socket.onerror = () => setLiveStatus("Connection error");
+        socket.onerror = (error) => {
+            console.log("WebSocket error:", error);
+            setLiveStatus("Connection error");
+        };
     };
 
+    // Select match and load previous deliveries
     const handleMatchClick = async (match) => {
         if (reconnectTimerRef.current) {
             clearTimeout(reconnectTimerRef.current);
-            reconnectTimerRef.current = null;
         }
 
         if (socketRef.current) {
             socketRef.current.onclose = null;
             socketRef.current.close();
-            socketRef.current = null;
         }
 
         setSelectedMatch(match);
@@ -248,14 +281,14 @@ const MatchList = ({ token }) => {
 
             setBalls(fetchedBalls);
 
-            lastSeqRef.current = fetchedBalls.length
+            const lastSeq = fetchedBalls.length
                 ? Math.max(...fetchedBalls.map(ball => Number(ball.seq)))
                 : 0;
 
+            lastSeqRef.current = lastSeq;
             connectWebSocket(match.id);
-
         } catch (error) {
-            console.error(error);
+            console.log(error);
             setLiveStatus("Connection error");
         }
     };
@@ -263,13 +296,11 @@ const MatchList = ({ token }) => {
     const handleBack = () => {
         if (reconnectTimerRef.current) {
             clearTimeout(reconnectTimerRef.current);
-            reconnectTimerRef.current = null;
         }
 
         if (socketRef.current) {
             socketRef.current.onclose = null;
             socketRef.current.close();
-            socketRef.current = null;
         }
 
         setSelectedMatch(null);
@@ -277,6 +308,7 @@ const MatchList = ({ token }) => {
         setPredictionResult(null);
         lastSeqRef.current = 0;
         setLiveStatus("Disconnected");
+        fetchMatches();
     };
 
     useEffect(() => {
@@ -284,6 +316,7 @@ const MatchList = ({ token }) => {
             if (reconnectTimerRef.current) {
                 clearTimeout(reconnectTimerRef.current);
             }
+
             if (socketRef.current) {
                 socketRef.current.onclose = null;
                 socketRef.current.close();
@@ -316,31 +349,6 @@ const MatchList = ({ token }) => {
         color: "#ffffff"
     };
 
-    const inputStyle = {
-        display: "block",
-        width: "100%",
-        boxSizing: "border-box",
-        padding: "12px",
-        marginBottom: "10px",
-        borderRadius: "8px",
-        border: "1px solid #475569",
-        background: "#0b1220",
-        color: "#ffffff"
-    };
-
-    const buttonStyle = {
-        display: "block",
-        width: "100%",
-        padding: "11px",
-        border: "none",
-        borderRadius: "8px",
-        background: "#2563eb",
-        color: "#ffffff",
-        fontWeight: "bold",
-        cursor: "pointer",
-        marginTop: "8px"
-    };
-
     return (
         <div style={{
             minHeight: "100vh",
@@ -351,6 +359,7 @@ const MatchList = ({ token }) => {
             boxSizing: "border-box"
         }}>
 
+            {/* HEADER */}
             <header style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -358,193 +367,272 @@ const MatchList = ({ token }) => {
                 marginBottom: "25px"
             }}>
                 <div>
-                    <h1 style={{ margin: 0, color: "#fff" }}>
+                    <h1 style={{ margin: 0, fontSize: "25px" }}>
                         🏏 Krikbuzz <span style={{ color: "#22c55e" }}>Live</span>
                     </h1>
-                    <p style={{ color: "#94a3b8", fontSize: "11px" }}>
+
+                    <p style={{
+                        color: "#94a3b8",
+                        fontSize: "11px",
+                        letterSpacing: "1px",
+                        margin: "5px 0 0"
+                    }}>
                         YOUR LIVE CRICKET CENTRE
                     </p>
                 </div>
 
                 <div style={{ display: "flex", gap: "8px" }}>
                     {selectedMatch && (
-                        <button onClick={handleBack} style={buttonStyle}>
+                        <button onClick={handleBack} style={{
+                            background: "#1e293b",
+                            color: "#ffffff",
+                            border: "1px solid #334155",
+                            padding: "9px 12px",
+                            borderRadius: "8px",
+                            cursor: "pointer"
+                        }}>
                             ← Matches
                         </button>
                     )}
+
                     <button onClick={handleLogout} style={{
-                        ...buttonStyle,
                         background: "#dc2626",
-                        marginTop: 0
+                        color: "#ffffff",
+                        border: "none",
+                        padding: "9px 12px",
+                        borderRadius: "8px",
+                        cursor: "pointer",
+                        fontWeight: "bold"
                     }}>
                         Logout
                     </button>
                 </div>
             </header>
 
-            {actionMessage && (
-                <div style={{
-                    ...cardStyle,
-                    borderColor: "#22c55e"
-                }}>
-                    {actionMessage}
-                </div>
-            )}
-
+            {/* MATCH LIST */}
             {!selectedMatch && (
                 <>
-                    <h2 style={{ color: "#fff" }}>Matches</h2>
+                    <h2>Live Matches</h2>
 
-                    <button
-                        onClick={() => setShowCreate(!showCreate)}
-                        style={{
-                            ...buttonStyle,
-                            background: "#16a34a",
-                            marginBottom: "15px"
-                        }}
-                    >
-                        + Create New Match
-                    </button>
+                    <p style={{ color: "#94a3b8", fontSize: "13px" }}>
+                        Select a match to enter the live match centre.
+                    </p>
 
-                    {showCreate && (
-                        <form onSubmit={handleCreateMatch} style={cardStyle}>
-                            <h3>Create Match</h3>
+                    {/* ADMIN ONLY: CREATE MATCH */}
+                    {isAdmin && (
+                        <details style={dropdownStyle}>
+                            <summary style={summaryStyle}>
+                                ➕ Create New Match
+                            </summary>
 
-                            <input
-                                placeholder="Team 1"
-                                value={team1}
-                                onChange={e => setTeam1(e.target.value)}
-                                required
-                                style={inputStyle}
-                            />
+                            <form onSubmit={handleCreateMatch}
+                                style={{
+                                    display: "grid",
+                                    gap: "10px",
+                                    marginTop: "15px"
+                                }}>
 
-                            <input
-                                placeholder="Team 2"
-                                value={team2}
-                                onChange={e => setTeam2(e.target.value)}
-                                required
-                                style={inputStyle}
-                            />
+                                <input
+                                    required
+                                    placeholder="Team 1"
+                                    value={newMatch.team1}
+                                    onChange={e => setNewMatch({
+                                        ...newMatch,
+                                        team1: e.target.value
+                                    })}
+                                    style={inputStyle}
+                                />
 
-                            <input
-                                placeholder="Venue"
-                                value={venue}
-                                onChange={e => setVenue(e.target.value)}
-                                style={inputStyle}
-                            />
+                                <input
+                                    required
+                                    placeholder="Team 2"
+                                    value={newMatch.team2}
+                                    onChange={e => setNewMatch({
+                                        ...newMatch,
+                                        team2: e.target.value
+                                    })}
+                                    style={inputStyle}
+                                />
 
-                            <select
-                                value={format}
-                                onChange={e => setFormat(e.target.value)}
-                                style={inputStyle}
-                            >
-                                <option value="T20">T20</option>
-                                <option value="ODI">ODI</option>
-                                <option value="Test">Test</option>
-                            </select>
+                                <input
+                                    required
+                                    placeholder="Venue"
+                                    value={newMatch.venue}
+                                    onChange={e => setNewMatch({
+                                        ...newMatch,
+                                        venue: e.target.value
+                                    })}
+                                    style={inputStyle}
+                                />
 
-                            <button disabled={busy} style={buttonStyle}>
-                                {busy ? "Creating..." : "Create Match"}
-                            </button>
-                        </form>
+                                <select
+                                    value={newMatch.match_format}
+                                    onChange={e => setNewMatch({
+                                        ...newMatch,
+                                        match_format: e.target.value
+                                    })}
+                                    style={inputStyle}
+                                >
+                                    <option value="T20">T20</option>
+                                    <option value="ODI">ODI</option>
+                                    <option value="Test">Test</option>
+                                </select>
+
+                                <button type="submit" style={adminButtonStyle}>
+                                    Create Match
+                                </button>
+                            </form>
+                        </details>
                     )}
 
                     {matches.map(match => (
                         <div key={match.id} style={cardStyle}>
-                            <span style={{ color: "#94a3b8" }}>
-                                {match.match_format}
-                            </span>
-
-                            <h3>{match.team1} vs {match.team2}</h3>
-
-                            <p style={{ color: "#94a3b8" }}>
-                                📍 {match.venue || "Venue not specified"}
-                            </p>
-
-                            <p style={{
-                                color: match.status === "live"
-                                    ? "#22c55e"
-                                    : match.status === "completed"
-                                    ? "#94a3b8" : "#facc15",
-                                fontWeight: "bold"
-                            }}>
-                                {String(match.status || "upcoming").toUpperCase()}
-                            </p>
-
-                            <button
+                            <div
                                 onClick={() => handleMatchClick(match)}
-                                style={buttonStyle}
+                                style={{ cursor: "pointer" }}
                             >
-                                View Match →
-                            </button>
+                                <span style={{
+                                    color: "#94a3b8",
+                                    fontSize: "12px"
+                                }}>
+                                    {match.match_format}
+                                </span>
 
-                            {match.status === "upcoming" && (
-                                <button
-                                    disabled={busy}
-                                    onClick={() => handleMatchAction(match, "start")}
-                                    style={{
-                                        ...buttonStyle,
-                                        background: "#16a34a"
-                                    }}
-                                >
-                                    ▶ Start Match
-                                </button>
-                            )}
+                                <h3>{match.team1} vs {match.team2}</h3>
 
-                            {match.status === "live" && (
-                                <button
-                                    disabled={busy}
-                                    onClick={() => handleMatchAction(match, "end")}
-                                    style={{
-                                        ...buttonStyle,
-                                        background: "#dc2626"
-                                    }}
-                                >
-                                    ■ End Match
-                                </button>
+                                <p style={{
+                                    color: "#94a3b8",
+                                    fontSize: "13px"
+                                }}>
+                                    📍 {match.venue}
+                                </p>
+
+                                <span style={{
+                                    color: match.status === "live"
+                                        ? "#22c55e"
+                                        : match.status === "completed"
+                                        ? "#94a3b8" : "#facc15"
+                                }}>
+                                    ● {match.status || "upcoming"} — View Match →
+                                </span>
+                            </div>
+
+                            {/* ADMIN ONLY: START / END */}
+                            {isAdmin && (
+                                <div style={{
+                                    display: "flex",
+                                    gap: "8px",
+                                    marginTop: "12px"
+                                }}>
+                                    {match.status === "upcoming" && (
+                                        <button
+                                            onClick={() => handleMatchAction(match.id, "start")}
+                                            style={adminButtonStyle}
+                                        >
+                                            Start Match
+                                        </button>
+                                    )}
+
+                                    {match.status === "live" && (
+                                        <button
+                                            onClick={() => handleMatchAction(match.id, "end")}
+                                            style={{
+                                                ...adminButtonStyle,
+                                                background: "#dc2626"
+                                            }}
+                                        >
+                                            End Match
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     ))}
 
-                    {matches.length === 0 && <p>No matches available.</p>}
+                    {matches.length === 0 && (
+                        <p>No matches available.</p>
+                    )}
                 </>
             )}
 
+            {/* SELECTED MATCH */}
             {selectedMatch && (
                 <>
                     <div style={{
-                        ...cardStyle,
                         background: "linear-gradient(145deg, #162b46, #101a2d)",
+                        border: "1px solid #29415f",
+                        borderRadius: "18px",
+                        padding: "22px 16px",
                         textAlign: "center",
-                        padding: "22px 16px"
+                        marginBottom: "18px"
                     }}>
                         <span style={{
                             color: selectedMatch.status === "live"
-                                ? "#22c55e" : "#facc15"
+                                ? "#22c55e" : "#facc15",
+                            fontSize: "12px"
                         }}>
-                            ● {String(selectedMatch.status).toUpperCase()}
+                            ● {(selectedMatch.status || "MATCH").toUpperCase()}
                         </span>
 
-                        <h2>{selectedMatch.team1} vs {selectedMatch.team2}</h2>
+                        <h2 style={{ fontSize: "19px", margin: "15px 0" }}>
+                            {selectedMatch.team1} vs {selectedMatch.team2}
+                        </h2>
 
                         <h1 style={{
                             fontSize: "clamp(42px, 10vw, 58px)",
-                            color: "#ffffff"
+                            margin: "12px 0",
+                            fontWeight: "800"
                         }}>
                             {totalRuns}/{totalWickets}
                         </h1>
 
-                        <p>Overs {overs}.{remainingBalls}</p>
-                        <p>Run Rate: {currentRunRate}</p>
-                        <p>{liveStatus}</p>
+                        <p style={{ fontWeight: "700", fontSize: "16px" }}>
+                            Overs {overs}.{remainingBalls}
+                        </p>
 
-                        {selectedMatch.status === "live" && (
+                        <div style={{
+                            display: "grid",
+                            gridTemplateColumns: "1fr 1fr",
+                            gap: "10px",
+                            marginTop: "20px"
+                        }}>
+                            <div style={{
+                                background: "#24364e",
+                                borderRadius: "10px",
+                                padding: "12px"
+                            }}>
+                                <p style={{ color: "#cbd5e1", fontSize: "11px" }}>
+                                    RUN RATE
+                                </p>
+                                <h3>{currentRunRate}</h3>
+                            </div>
+
+                            <div style={{
+                                background: "#24364e",
+                                borderRadius: "10px",
+                                padding: "12px"
+                            }}>
+                                <p style={{ color: "#cbd5e1", fontSize: "11px" }}>
+                                    CONNECTION
+                                </p>
+                                <h3 style={{
+                                    fontSize: "14px",
+                                    color: liveStatus === "Connected"
+                                        ? "#4ade80" : "#facc15"
+                                }}>
+                                    {liveStatus}
+                                </h3>
+                            </div>
+                        </div>
+
+                        {/* ADMIN ONLY: END MATCH */}
+                        {isAdmin && selectedMatch.status === "live" && (
                             <button
-                                disabled={busy}
-                                onClick={() => handleMatchAction(selectedMatch, "end")}
+                                onClick={() => handleMatchAction(selectedMatch.id, "end")}
                                 style={{
-                                    ...buttonStyle,
-                                    background: "#dc2626"
+                                    ...adminButtonStyle,
+                                    background: "#dc2626",
+                                    marginTop: "15px"
                                 }}
                             >
                                 End Match
@@ -552,10 +640,85 @@ const MatchList = ({ token }) => {
                         )}
                     </div>
 
+                    {/* OVER SUMMARY */}
+                    <section style={dropdownStyle}>
+                        <h2 style={{ fontSize: "19px", marginTop: 0 }}>
+                            📊 Over Summary
+                        </h2>
+
+                        {overSummaries.length === 0 && (
+                            <p style={{ color: "#94a3b8" }}>
+                                No deliveries available yet.
+                            </p>
+                        )}
+
+                        {overSummaries.map(over => (
+                            <div key={over.over} style={{
+                                borderBottom: "1px solid #334155",
+                                padding: "13px 0"
+                            }}>
+                                <div style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    marginBottom: "10px"
+                                }}>
+                                    <strong>Over {over.over + 1}</strong>
+
+                                    <strong>
+                                        {over.runs} runs
+                                        {over.wickets > 0 &&
+                                            ` • ${over.wickets} wicket(s)`}
+                                    </strong>
+                                </div>
+
+                                <div style={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    gap: "8px"
+                                }}>
+                                    {over.deliveries.map((ball, index) => {
+                                        const wicket =
+                                            Number(ball.is_wicket) === 1 ||
+                                            ball.is_wicket === true;
+
+                                        const runs = Number(ball.total_runs || 0);
+
+                                        return (
+                                            <span
+                                                key={ball.id || ball.seq || index}
+                                                style={{
+                                                    width: "36px",
+                                                    height: "36px",
+                                                    borderRadius: "50%",
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    fontWeight: "bold",
+                                                    background: wicket
+                                                        ? "#dc2626"
+                                                        : runs === 4
+                                                        ? "#15803d"
+                                                        : runs === 6
+                                                        ? "#7c3aed"
+                                                        : "#334155"
+                                                }}
+                                                title={ball.commentary || ""}
+                                            >
+                                                {wicket ? "W" : runs}
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ))}
+                    </section>
+
+                    {/* PREDICTIONS */}
                     <details style={dropdownStyle}>
                         <summary style={summaryStyle}>
                             🎯 Match Predictions
                         </summary>
+
                         <div style={{ marginTop: "15px" }}>
                             <PredictionForm
                                 matchId={selectedMatch.id}
@@ -566,69 +729,103 @@ const MatchList = ({ token }) => {
                         </div>
                     </details>
 
+                    {/* LEADERBOARD */}
                     <details style={dropdownStyle}>
                         <summary style={summaryStyle}>
                             🏆 Leaderboard
                         </summary>
+
                         <div style={{ marginTop: "15px" }}>
                             <Leaderboard matchId={selectedMatch.id} />
                         </div>
                     </details>
 
-                    <LiveScoreboard balls={balls} />
-
+                    {/* BALL BY BALL */}
                     <section>
-                        <h2>🏏 Ball by Ball</h2>
+                        <h2 style={{ fontSize: "19px" }}>
+                            🏏 Ball by Ball
+                        </h2>
 
                         <div
                             ref={ballFeedRef}
                             style={{
                                 maxHeight: "400px",
-                                overflowY: "auto"
+                                overflowY: "auto",
+                                paddingRight: "3px"
                             }}
                         >
-                            {[...balls].reverse().map(ball => (
-                                <div key={ball.id || ball.seq} style={{
-                                    ...cardStyle,
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: "13px"
-                                }}>
-                                    <div style={{
-                                        minWidth: "43px",
-                                        height: "43px",
-                                        borderRadius: "50%",
-                                        background: ball.is_wicket
-                                            ? "#7f1d1d"
-                                            : Number(ball.total_runs) >= 4
-                                            ? "#14532d" : "#263750",
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        fontWeight: "bold"
-                                    }}>
-                                        {ball.is_wicket ? "W" : ball.total_runs}
-                                    </div>
+                            {[...balls].reverse().map((ball, index) => {
+                                const wicket =
+                                    Number(ball.is_wicket) === 1 ||
+                                    ball.is_wicket === true;
 
-                                    <div>
-                                        <strong>
-                                            Over {Number(ball.over_number) + 1}.{ball.ball_number}
-                                        </strong>
-                                        <p style={{
-                                            color: "#cbd5e1",
-                                            fontSize: "13px"
+                                return (
+                                    <div
+                                        key={ball.id || ball.seq || index}
+                                        style={{
+                                            ...cardStyle,
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: "13px"
+                                        }}
+                                    >
+                                        <div style={{
+                                            minWidth: "43px",
+                                            height: "43px",
+                                            borderRadius: "50%",
+                                            background: wicket
+                                                ? "#7f1d1d"
+                                                : Number(ball.total_runs) >= 4
+                                                ? "#14532d" : "#263750",
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                            fontWeight: "bold"
                                         }}>
-                                            {ball.commentary}
-                                        </p>
+                                            {wicket ? "W" : ball.total_runs}
+                                        </div>
+
+                                        <div style={{ flex: 1 }}>
+                                            <strong style={{ fontSize: "13px" }}>
+                                                Over {Number(ball.over_number) + 1}.
+                                                {ball.ball_number}
+                                            </strong>
+
+                                            <p style={{
+                                                margin: "5px 0 0",
+                                                color: "#cbd5e1",
+                                                fontSize: "13px"
+                                            }}>
+                                                {ball.commentary}
+                                            </p>
+                                        </div>
                                     </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     </section>
                 </>
             )}
         </div>
     );
+};
+
+const inputStyle = {
+    padding: "11px",
+    borderRadius: "8px",
+    border: "1px solid #475569",
+    background: "#0b1220",
+    color: "#ffffff"
+};
+
+const adminButtonStyle = {
+    background: "#16a34a",
+    color: "#ffffff",
+    border: "none",
+    padding: "10px 14px",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontWeight: "bold"
 };
 
 export default MatchList;
