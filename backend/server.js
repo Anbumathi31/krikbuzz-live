@@ -38,7 +38,7 @@ function broadcastBall(matchId, ball) {
     });
 }
 
-// Send a prediction result only to authenticated owner
+// Send prediction results only to authenticated owners
 function broadcastPredictionResult(matchId, result) {
     wss.clients.forEach((client) => {
         if (
@@ -196,10 +196,18 @@ async function saveAndBroadcastBall(ball) {
         }
 
         console.log("New ball saved and broadcast:", ball.seq);
+
         return true;
 
     } catch (error) {
-        console.error("Ball save error:", error);
+        if (error.code === "ER_DUP_ENTRY") {
+            console.log(
+                "Duplicate sequence detected. Simulator will fetch the latest sequence."
+            );
+        } else {
+            console.error("Ball save error:", error);
+        }
+
         return false;
     }
 }
@@ -208,41 +216,43 @@ async function saveAndBroadcastBall(ball) {
 async function startDemoSimulator() {
     const matchId = 1;
 
-    const [rows] = await pool.execute(
-        "SELECT MAX(seq) AS lastSeq FROM balls WHERE match_id = ?",
-        [matchId]
-    );
-
-    let seq = Number(rows[0].lastSeq) || 0;
-
     console.log("Demo simulator started!");
 
     async function generateNextBall() {
-        const nextSeq = seq + 1;
+        try {
+            // Always read the latest sequence from the database
+            const [rows] = await pool.execute(
+                `SELECT COALESCE(MAX(seq), 0) AS lastSeq
+                 FROM balls
+                 WHERE match_id = ?`,
+                [matchId]
+            );
 
-        const batterRuns = [0, 1, 2, 4, 6][
-            Math.floor(Math.random() * 5)
-        ];
+            const nextSeq = Number(rows[0].lastSeq) + 1;
 
-        const ball = {
-            match_id: matchId,
-            seq: nextSeq,
-            innings: 1,
-            over_number: Math.floor((nextSeq - 1) / 6),
-            ball_number: ((nextSeq - 1) % 6) + 1,
-            batter: "Virat Kohli",
-            bowler: "Pat Cummins",
-            batter_runs: batterRuns,
-            extra_runs: 0,
-            total_runs: batterRuns,
-            is_wicket: false,
-            commentary: `Kohli scores ${batterRuns} runs!`
-        };
+            const batterRuns = [0, 1, 2, 4, 6][
+                Math.floor(Math.random() * 5)
+            ];
 
-        const success = await saveAndBroadcastBall(ball);
+            const ball = {
+                match_id: matchId,
+                seq: nextSeq,
+                innings: 1,
+                over_number: Math.floor((nextSeq - 1) / 6),
+                ball_number: ((nextSeq - 1) % 6) + 1,
+                batter: "Virat Kohli",
+                bowler: "Pat Cummins",
+                batter_runs: batterRuns,
+                extra_runs: 0,
+                total_runs: batterRuns,
+                is_wicket: false,
+                commentary: `Kohli scores ${batterRuns} runs!`
+            };
 
-        if (success) {
-            seq = nextSeq;
+            await saveAndBroadcastBall(ball);
+
+        } catch (error) {
+            console.error("Simulator error:", error.message);
         }
 
         setTimeout(generateNextBall, 3000);
@@ -263,7 +273,7 @@ wss.on("connection", async (ws, req) => {
 
     console.log(`Client connected to match ${matchId}`);
 
-    // Authenticate through the first WebSocket message
+    // Authenticate through first WebSocket message
     ws.on("message", (rawMessage) => {
         try {
             const message = JSON.parse(rawMessage.toString());
@@ -281,6 +291,7 @@ wss.on("connection", async (ws, req) => {
                     message: "WebSocket authenticated"
                 }));
             }
+
         } catch (error) {
             ws.userId = null;
 
@@ -291,6 +302,7 @@ wss.on("connection", async (ws, req) => {
         }
     });
 
+    // Recover missed balls
     try {
         const [balls] = await pool.execute(
             `SELECT *
@@ -345,6 +357,7 @@ app.use("/api/matches", matchRoutes);
 app.use("/api/matches/:id/chat", chatRoutes);
 app.use("/api/matches/:id/ask", aiRoutes);
 
+// Health check
 app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
 });
@@ -356,6 +369,7 @@ async function startServer() {
         const connection = await pool.getConnection();
 
         console.log("MySQL Connected Successfully!");
+
         connection.release();
 
         await startDemoSimulator();
