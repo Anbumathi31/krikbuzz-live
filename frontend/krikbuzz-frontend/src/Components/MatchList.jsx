@@ -218,10 +218,15 @@ const MatchList = ({ token }) => {
                 marginBottom: "25px"
             }}>
                 <div>
-                    <h1 style={{ margin: 0, fontSize: "25px" }}>
+                    <h1 style={{
+                        margin: 0,
+                        fontSize: "25px",
+                        color: "#ffffff"
+                    }}>
                         🏏 Krikbuzz
                         <span style={{ color: "#22c55e" }}> Live</span>
                     </h1>
+
                     <p style={{
                         color: "#94a3b8",
                         fontSize: "11px",
@@ -235,7 +240,7 @@ const MatchList = ({ token }) => {
                 {selectedMatch && (
                     <button onClick={handleBack} style={{
                         background: "#1e293b",
-                        color: "white",
+                        color: "#ffffff",
                         border: "1px solid #334155",
                         padding: "9px 13px",
                         borderRadius: "8px",
@@ -248,7 +253,7 @@ const MatchList = ({ token }) => {
 
             {!selectedMatch && (
                 <>
-                    <h2>Live Matches</h2>
+                    <h2 style={{ color: "#ffffff" }}>Live Matches</h2>
 
                     <p style={{ color: "#94a3b8", fontSize: "13px" }}>
                         Select a match to enter the live match centre.
@@ -264,7 +269,7 @@ const MatchList = ({ token }) => {
                                 {match.match_format}
                             </span>
 
-                            <h3>
+                            <h3 style={{ color: "#ffffff" }}>
                                 {match.team1} vs {match.team2}
                             </h3>
 
@@ -279,7 +284,7 @@ const MatchList = ({ token }) => {
                     ))}
 
                     {matches.length === 0 && (
-                        <p>No matches available.</p>
+                        <p style={{ color: "#ffffff" }}>No matches available.</p>
                     )}
                 </>
             )}
@@ -292,24 +297,35 @@ const MatchList = ({ token }) => {
                         borderRadius: "18px",
                         padding: "22px 16px",
                         textAlign: "center",
-                        marginBottom: "18px"
+                        marginBottom: "18px",
+                        color: "#ffffff"
                     }}>
                         <span style={{ color: "#22c55e", fontSize: "12px" }}>
                             ● LIVE MATCH
                         </span>
 
-                        <h2 style={{ fontSize: "19px", margin: "15px 0" }}>
+                        <h2 style={{
+                            fontSize: "19px",
+                            margin: "15px 0",
+                            color: "#ffffff"
+                        }}>
                             {selectedMatch.team1} vs {selectedMatch.team2}
                         </h2>
 
                         <h1 style={{
                             fontSize: "clamp(42px, 10vw, 58px)",
-                            margin: "12px 0"
+                            margin: "12px 0",
+                            color: "#ffffff",
+                            fontWeight: "800"
                         }}>
                             {totalRuns}/{totalWickets}
                         </h1>
 
-                        <p style={{ color: "#cbd5e1", fontWeight: "600" }}>
+                        <p style={{
+                            color: "#ffffff",
+                            fontWeight: "700",
+                            fontSize: "16px"
+                        }}>
                             Overs {overs}.{remainingBalls}
                         </p>
 
@@ -327,7 +343,9 @@ const MatchList = ({ token }) => {
                                 <p style={{ color: "#cbd5e1", fontSize: "11px" }}>
                                     RUN RATE
                                 </p>
-                                <h3>{currentRunRate}</h3>
+                                <h3 style={{ color: "#ffffff" }}>
+                                    {currentRunRate}
+                                </h3>
                             </div>
 
                             <div style={{
@@ -341,7 +359,7 @@ const MatchList = ({ token }) => {
                                 <h3 style={{
                                     fontSize: "14px",
                                     color: liveStatus === "Connected"
-                                        ? "#22c55e" : "#facc15"
+                                        ? "#4ade80" : "#facc15"
                                 }}>
                                     {liveStatus}
                                 </h3>
@@ -359,14 +377,14 @@ const MatchList = ({ token }) => {
                     />
 
                     <section style={{ marginBottom: "22px" }}>
-                        <h2 style={{ fontSize: "19px" }}>
+                        <h2 style={{ fontSize: "19px", color: "#ffffff" }}>
                             🏆 Leaderboard
                         </h2>
                         <Leaderboard matchId={selectedMatch.id} />
                     </section>
 
                     <section>
-                        <h2 style={{ fontSize: "19px" }}>
+                        <h2 style={{ fontSize: "19px", color: "#ffffff" }}>
                             🏏 Ball by Ball
                         </h2>
 
@@ -396,13 +414,17 @@ const MatchList = ({ token }) => {
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "center",
-                                        fontWeight: "bold"
+                                        fontWeight: "bold",
+                                        color: "#ffffff"
                                     }}>
                                         {ball.is_wicket ? "W" : ball.total_runs}
                                     </div>
 
                                     <div style={{ flex: 1 }}>
-                                        <strong style={{ fontSize: "13px" }}>
+                                        <strong style={{
+                                            fontSize: "13px",
+                                            color: "#ffffff"
+                                        }}>
                                             Over {Number(ball.over_number) + 1}.
                                             {ball.ball_number}
                                         </strong>
