@@ -43,7 +43,7 @@ const MatchList = ({ token }) => {
         ? Number(lastBall.over_number) + 1
         : 0;
 
-    // LOGOUT
+    // Logout
     const handleLogout = () => {
         if (reconnectTimerRef.current) {
             clearTimeout(reconnectTimerRef.current);
@@ -58,7 +58,6 @@ const MatchList = ({ token }) => {
 
         localStorage.removeItem("token");
         localStorage.removeItem("user");
-
         window.location.reload();
     };
 
@@ -221,6 +220,22 @@ const MatchList = ({ token }) => {
         color: "#ffffff"
     };
 
+    const dropdownStyle = {
+        background: "#172338",
+        border: "1px solid #475569",
+        borderRadius: "12px",
+        padding: "15px",
+        marginBottom: "15px",
+        color: "#ffffff"
+    };
+
+    const summaryStyle = {
+        cursor: "pointer",
+        fontSize: "17px",
+        fontWeight: "bold",
+        color: "#ffffff"
+    };
+
     return (
         <div style={{
             minHeight: "100vh",
@@ -230,6 +245,8 @@ const MatchList = ({ token }) => {
             fontFamily: "Arial, sans-serif",
             boxSizing: "border-box"
         }}>
+
+            {/* HEADER */}
             <header style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -288,6 +305,7 @@ const MatchList = ({ token }) => {
                 </div>
             </header>
 
+            {/* MATCH LIST */}
             {!selectedMatch && (
                 <>
                     <h2 style={{ color: "#ffffff" }}>Live Matches</h2>
@@ -328,8 +346,10 @@ const MatchList = ({ token }) => {
                 </>
             )}
 
+            {/* SELECTED MATCH */}
             {selectedMatch && (
                 <>
+                    {/* MAIN SCOREBOARD */}
                     <div style={{
                         background: "linear-gradient(145deg, #162b46, #101a2d)",
                         border: "1px solid #29415f",
@@ -408,26 +428,37 @@ const MatchList = ({ token }) => {
                         </div>
                     </div>
 
+                    {/* OVER SUMMARY */}
                     <LiveScoreboard balls={balls} />
 
-                    <PredictionForm
-                        matchId={selectedMatch.id}
-                        token={token}
-                        nextOver={nextOver}
-                        predictionResult={predictionResult}
-                    />
+                    {/* PREDICTION DROPDOWN */}
+                    <details style={dropdownStyle}>
+                        <summary style={summaryStyle}>
+                            🎯 Match Predictions
+                        </summary>
 
-                    <section style={{ marginBottom: "22px" }}>
-                        <h2 style={{
-                            fontSize: "19px",
-                            color: "#ffffff"
-                        }}>
+                        <div style={{ marginTop: "15px" }}>
+                            <PredictionForm
+                                matchId={selectedMatch.id}
+                                token={token}
+                                nextOver={nextOver}
+                                predictionResult={predictionResult}
+                            />
+                        </div>
+                    </details>
+
+                    {/* LEADERBOARD DROPDOWN */}
+                    <details style={dropdownStyle}>
+                        <summary style={summaryStyle}>
                             🏆 Leaderboard
-                        </h2>
+                        </summary>
 
-                        <Leaderboard matchId={selectedMatch.id} />
-                    </section>
+                        <div style={{ marginTop: "15px" }}>
+                            <Leaderboard matchId={selectedMatch.id} />
+                        </div>
+                    </details>
 
+                    {/* BALL BY BALL */}
                     <section>
                         <h2 style={{
                             fontSize: "19px",
