@@ -43,6 +43,25 @@ const MatchList = ({ token }) => {
         ? Number(lastBall.over_number) + 1
         : 0;
 
+    // LOGOUT
+    const handleLogout = () => {
+        if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = null;
+        }
+
+        if (socketRef.current) {
+            socketRef.current.onclose = null;
+            socketRef.current.close();
+            socketRef.current = null;
+        }
+
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+
+        window.location.reload();
+    };
+
     useEffect(() => {
         fetch(`${API}/api/matches`)
             .then(response => response.json())
@@ -237,18 +256,36 @@ const MatchList = ({ token }) => {
                     </p>
                 </div>
 
-                {selectedMatch && (
-                    <button onClick={handleBack} style={{
-                        background: "#1e293b",
+                <div style={{
+                    display: "flex",
+                    gap: "8px",
+                    alignItems: "center"
+                }}>
+                    {selectedMatch && (
+                        <button onClick={handleBack} style={{
+                            background: "#1e293b",
+                            color: "#ffffff",
+                            border: "1px solid #334155",
+                            padding: "9px 12px",
+                            borderRadius: "8px",
+                            cursor: "pointer"
+                        }}>
+                            ← Matches
+                        </button>
+                    )}
+
+                    <button onClick={handleLogout} style={{
+                        background: "#dc2626",
                         color: "#ffffff",
-                        border: "1px solid #334155",
-                        padding: "9px 13px",
+                        border: "none",
+                        padding: "9px 12px",
                         borderRadius: "8px",
-                        cursor: "pointer"
+                        cursor: "pointer",
+                        fontWeight: "bold"
                     }}>
-                        ← Matches
+                        Logout
                     </button>
-                )}
+                </div>
             </header>
 
             {!selectedMatch && (
@@ -284,7 +321,9 @@ const MatchList = ({ token }) => {
                     ))}
 
                     {matches.length === 0 && (
-                        <p style={{ color: "#ffffff" }}>No matches available.</p>
+                        <p style={{ color: "#ffffff" }}>
+                            No matches available.
+                        </p>
                     )}
                 </>
             )}
@@ -343,6 +382,7 @@ const MatchList = ({ token }) => {
                                 <p style={{ color: "#cbd5e1", fontSize: "11px" }}>
                                     RUN RATE
                                 </p>
+
                                 <h3 style={{ color: "#ffffff" }}>
                                     {currentRunRate}
                                 </h3>
@@ -356,6 +396,7 @@ const MatchList = ({ token }) => {
                                 <p style={{ color: "#cbd5e1", fontSize: "11px" }}>
                                     CONNECTION
                                 </p>
+
                                 <h3 style={{
                                     fontSize: "14px",
                                     color: liveStatus === "Connected"
@@ -377,14 +418,21 @@ const MatchList = ({ token }) => {
                     />
 
                     <section style={{ marginBottom: "22px" }}>
-                        <h2 style={{ fontSize: "19px", color: "#ffffff" }}>
+                        <h2 style={{
+                            fontSize: "19px",
+                            color: "#ffffff"
+                        }}>
                             🏆 Leaderboard
                         </h2>
+
                         <Leaderboard matchId={selectedMatch.id} />
                     </section>
 
                     <section>
-                        <h2 style={{ fontSize: "19px", color: "#ffffff" }}>
+                        <h2 style={{
+                            fontSize: "19px",
+                            color: "#ffffff"
+                        }}>
                             🏏 Ball by Ball
                         </h2>
 
