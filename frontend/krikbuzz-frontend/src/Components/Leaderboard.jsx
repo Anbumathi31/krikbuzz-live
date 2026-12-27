@@ -1,48 +1,62 @@
 
 import React, { useEffect, useState } from "react";
 
-const Leaderboard = ({ matchId }) => {
+const API_BASE_URL =
+    import.meta.env.VITE_API_URL || "http://localhost:5000";
 
+const Leaderboard = ({ matchId }) => {
     const [players, setPlayers] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
     const [isOpen, setIsOpen] = useState(false);
 
     useEffect(() => {
-
         if (!isOpen) return;
+
+        let isMounted = true;
 
         const fetchLeaderboard = async () => {
             try {
-
                 const response = await fetch(
-                    `http://localhost:5000/api/matches/${matchId}/leaderboard`,
-                    {
-                        cache: "no-store"
-                    }
+                    `${API_BASE_URL}/api/matches/${matchId}/leaderboard`,
+                    { cache: "no-store" }
                 );
-
-                if (!response.ok) {
-                    throw new Error("Failed to fetch leaderboard");
-                }
 
                 const data = await response.json();
 
-                setPlayers(data.leaderboard);
+                if (!response.ok) {
+                    throw new Error(
+                        data.message || "Failed to fetch leaderboard"
+                    );
+                }
 
-            } catch (error) {
-                console.log("Leaderboard error:", error);
+                if (isMounted) {
+                    setPlayers(data.leaderboard || []);
+                    setError("");
+                }
+
+            } catch (err) {
+                console.error("Leaderboard error:", err);
+
+                if (isMounted) {
+                    setError("Unable to load leaderboard");
+                }
             } finally {
-                setLoading(false);
+                if (isMounted) {
+                    setLoading(false);
+                }
             }
         };
 
-        // Fetch immediately when dropdown opens
+        setLoading(true);
         fetchLeaderboard();
 
-        // Automatically refresh every 3 seconds
         const interval = setInterval(fetchLeaderboard, 3000);
 
-        return () => clearInterval(interval);
+        return () => {
+            isMounted = false;
+            clearInterval(interval);
+        };
 
     }, [matchId, isOpen]);
 
@@ -52,9 +66,11 @@ const Leaderboard = ({ matchId }) => {
             maxWidth: "500px",
             margin: "15px auto",
             boxSizing: "border-box",
-            border: "1px solid #ddd",
+            border: "1px solid #29415f",
             borderRadius: "12px",
-            overflow: "hidden"
+            overflow: "hidden",
+            background: "#172338",
+            color: "white"
         }}>
 
             <button
@@ -74,21 +90,20 @@ const Leaderboard = ({ matchId }) => {
                 }}
             >
                 🏆 Match Leaderboard
-
                 <span>{isOpen ? "▲" : "▼"}</span>
             </button>
 
             {isOpen && (
                 <div style={{ padding: "15px" }}>
 
-                    {loading ? (
+                    {loading && players.length === 0 ? (
                         <p>Loading leaderboard...</p>
+                    ) : error && players.length === 0 ? (
+                        <p style={{ color: "#f87171" }}>{error}</p>
                     ) : players.length === 0 ? (
                         <p>No players yet. Be the first to make a prediction!</p>
                     ) : (
-
                         players.map((player, index) => (
-
                             <div
                                 key={player.user_id}
                                 style={{
@@ -97,29 +112,28 @@ const Leaderboard = ({ matchId }) => {
                                     alignItems: "center",
                                     padding: "12px",
                                     marginBottom: "8px",
-                                    backgroundColor: "#f3f4f6",
+                                    backgroundColor: "#263750",
                                     borderRadius: "8px",
                                     gap: "10px"
                                 }}
                             >
-
                                 <strong>
-                                    #{index + 1} {player.name}
+                                    {index === 0 ? "🥇" :
+                                     index === 1 ? "🥈" :
+                                     index === 2 ? "🥉" :
+                                     `#${index + 1}`}{" "}
+                                    {player.name}
                                 </strong>
 
-                                <strong>
+                                <strong style={{ color: "#4ade80" }}>
                                     {player.total_points} pts
                                 </strong>
-
                             </div>
-
                         ))
-
                     )}
 
                 </div>
             )}
-
         </div>
     );
 };
