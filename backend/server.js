@@ -102,7 +102,6 @@ async function evaluatePredictions(matchId, innings, overNumber) {
             };
 
             const range = ranges[prediction.bucket];
-
             if (!range) continue;
 
             const [minRuns, maxRuns] = range;
@@ -138,7 +137,7 @@ async function evaluatePredictions(matchId, innings, overNumber) {
         await connection.commit();
 
         console.log(
-            `Over ${Number(overNumber) + 1} evaluated. Actual runs: ${actualRuns}`
+            `Match ${matchId}: Over ${Number(overNumber) + 1} evaluated. Runs: ${actualRuns}`
         );
 
         results.forEach((result) => {
@@ -148,6 +147,7 @@ async function evaluatePredictions(matchId, innings, overNumber) {
     } catch (error) {
         await connection.rollback();
         console.error("Prediction evaluation error:", error);
+
     } finally {
         connection.release();
     }
@@ -195,14 +195,16 @@ async function saveAndBroadcastBall(ball) {
             );
         }
 
-        console.log("New ball saved and broadcast:", ball.seq);
+        console.log(
+            `Match ${ball.match_id}: New ball saved. Sequence: ${ball.seq}`
+        );
 
         return true;
 
     } catch (error) {
         if (error.code === "ER_DUP_ENTRY") {
             console.log(
-                "Duplicate sequence detected. Simulator will fetch the latest sequence."
+                `Match ${ball.match_id}: Duplicate sequence detected.`
             );
         } else {
             console.error("Ball save error:", error);
@@ -212,15 +214,33 @@ async function saveAndBroadcastBall(ball) {
     }
 }
 
-// Demo simulator
-async function startDemoSimulator() {
-    const matchId = 1;
+// Multiple independent match simulators
+const activeSimulators = new Map();
 
-    console.log("Demo simulator started!");
+function startMatchSimulator(matchId) {
+    matchId = Number(matchId);
+
+    if (activeSimulators.has(matchId)) {
+        console.log(`Simulator already running for match ${matchId}`);
+        return;
+    }
+
+    console.log(`Simulator started for match ${matchId}`);
 
     async function generateNextBall() {
         try {
-            // Always read the latest sequence from the database
+            if (!activeSimulators.has(matchId)) return;
+
+            const [matches] = await pool.execute(
+                "SELECT status FROM matches WHERE id = ?",
+                [matchId]
+            );
+
+            if (!matches.length || matches[0].status !== "live") {
+                stopMatchSimulator(matchId);
+                return;
+            }
+
             const [rows] = await pool.execute(
                 `SELECT COALESCE(MAX(seq), 0) AS lastSeq
                  FROM balls
@@ -252,14 +272,38 @@ async function startDemoSimulator() {
             await saveAndBroadcastBall(ball);
 
         } catch (error) {
-            console.error("Simulator error:", error.message);
+            console.error(
+                `Simulator error for match ${matchId}:`,
+                error.message
+            );
         }
 
-        setTimeout(generateNextBall, 3000);
+        if (activeSimulators.has(matchId)) {
+            const timer = setTimeout(generateNextBall, 3000);
+            activeSimulators.set(matchId, timer);
+        }
     }
 
-    setTimeout(generateNextBall, 3000);
+    const timer = setTimeout(generateNextBall, 3000);
+    activeSimulators.set(matchId, timer);
 }
+
+function stopMatchSimulator(matchId) {
+    matchId = Number(matchId);
+
+    const timer = activeSimulators.get(matchId);
+
+    if (timer) {
+        clearTimeout(timer);
+        activeSimulators.delete(matchId);
+    }
+
+    console.log(`Simulator stopped for match ${matchId}`);
+}
+
+// Make simulator controls available to controllers
+app.set("startMatchSimulator", startMatchSimulator);
+app.set("stopMatchSimulator", stopMatchSimulator);
 
 // WebSocket connections
 wss.on("connection", async (ws, req) => {
@@ -372,16 +416,25 @@ async function startServer() {
 
         connection.release();
 
-        await startDemoSimulator();
+        // Resume matches that were already live
+        const [liveMatches] = await pool.execute(
+            "SELECT id FROM matches WHERE status = 'live'"
+        );
+
+        liveMatches.forEach((match) => {
+            startMatchSimulator(match.id);
+        });
 
         server.listen(PORT, () => {
             console.log(`Krikbuzz server running on port ${PORT}`);
         });
 
     } catch (error) {
-        console.error("Database Connection Failed:", error.message);
-        process.exit(1);
-    }
+    console.error("DATABASE CONNECTION ERROR:", error);
+    console.error("Error code:", error.code);
+    console.error("Error details:", error.message);
+    process.exit(1);
+}
 }
 
 startServer();

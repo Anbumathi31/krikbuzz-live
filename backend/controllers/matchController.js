@@ -1,27 +1,23 @@
+
 const pool = require("../config/db");
 
 const getAllMatches = async (req, res) => {
     try {
         const [matches] = await pool.execute(
-            "SELECT * FROM matches"
+            "SELECT * FROM matches ORDER BY created_at DESC"
         );
 
-        res.status(200).json({
-            matches: matches
-        });
+        res.status(200).json({ matches });
 
     } catch (error) {
         console.error(error);
-
-        res.status(500).json({
-            message: "Failed to fetch matches"
-        });
+        res.status(500).json({ message: "Failed to fetch matches" });
     }
 };
 
 const createMatch = async (req, res) => {
     try {
-        const { team1, team2, venue, match_format, status } = req.body;
+        const { team1, team2, venue, match_format } = req.body;
 
         if (!team1 || !team2 || !match_format) {
             return res.status(400).json({
@@ -33,13 +29,7 @@ const createMatch = async (req, res) => {
             `INSERT INTO matches
             (team1, team2, venue, match_format, status)
             VALUES (?, ?, ?, ?, ?)`,
-            [
-                team1,
-                team2,
-                venue || null,
-                match_format,
-                status || "upcoming"
-            ]
+            [team1, team2, venue || null, match_format, "upcoming"]
         );
 
         res.status(201).json({
@@ -49,10 +39,89 @@ const createMatch = async (req, res) => {
 
     } catch (error) {
         console.error(error);
+        res.status(500).json({ message: "Failed to create match" });
+    }
+};
 
-        res.status(500).json({
-            message: "Failed to create match"
+// ADMIN: Start a match
+const startMatch = async (req, res) => {
+    try {
+        const matchId = req.params.id;
+
+        const [matches] = await pool.execute(
+            "SELECT id, status FROM matches WHERE id = ?",
+            [matchId]
+        );
+
+        if (matches.length === 0) {
+            return res.status(404).json({ message: "Match not found" });
+        }
+
+        if (matches[0].status === "completed") {
+            return res.status(400).json({
+                message: "Completed matches cannot be restarted"
+            });
+        }
+
+        if (matches[0].status === "live") {
+            return res.status(400).json({
+                message: "Match is already live"
+            });
+        }
+
+        await pool.execute(
+            "UPDATE matches SET status = 'live' WHERE id = ?",
+            [matchId]
+        );
+
+        req.app.get("startMatchSimulator")(matchId);
+
+        res.json({
+            message: "Match started successfully",
+            matchId
         });
+
+    } catch (error) {
+        console.error("Start match error:", error);
+        res.status(500).json({ message: "Failed to start match" });
+    }
+};
+
+// ADMIN: End a match
+const endMatch = async (req, res) => {
+    try {
+        const matchId = req.params.id;
+
+        const [matches] = await pool.execute(
+            "SELECT id, status FROM matches WHERE id = ?",
+            [matchId]
+        );
+
+        if (matches.length === 0) {
+            return res.status(404).json({ message: "Match not found" });
+        }
+
+        if (matches[0].status !== "live") {
+            return res.status(400).json({
+                message: "Match is not currently live"
+            });
+        }
+
+        await pool.execute(
+            "UPDATE matches SET status = 'completed' WHERE id = ?",
+            [matchId]
+        );
+
+        req.app.get("stopMatchSimulator")(matchId);
+
+        res.json({
+            message: "Match ended successfully",
+            matchId
+        });
+
+    } catch (error) {
+        console.error("End match error:", error);
+        res.status(500).json({ message: "Failed to end match" });
     }
 };
 
@@ -68,16 +137,11 @@ const getMatchBalls = async (req, res) => {
             [matchId, since]
         );
 
-        res.status(200).json({
-            balls: balls
-        });
+        res.status(200).json({ balls });
 
     } catch (error) {
         console.error(error);
-
-        res.status(500).json({
-            message: "Failed to fetch match balls"
-        });
+        res.status(500).json({ message: "Failed to fetch match balls" });
     }
 };
 
@@ -102,9 +166,11 @@ const createPrediction = async (req, res) => {
             });
         }
 
-        if (![1, 2].includes(Number(innings)) ||
+        if (
+            ![1, 2].includes(Number(innings)) ||
             !Number.isInteger(Number(over)) ||
-            Number(over) < 0) {
+            Number(over) < 0
+        ) {
             return res.status(400).json({
                 message: "Invalid innings or over"
             });
@@ -130,13 +196,9 @@ const createPrediction = async (req, res) => {
         }
 
         console.error(error);
-
-        res.status(500).json({
-            message: "Failed to submit prediction"
-        });
+        res.status(500).json({ message: "Failed to submit prediction" });
     }
 };
-
 
 const getLeaderboard = async (req, res) => {
     try {
@@ -155,18 +217,20 @@ const getLeaderboard = async (req, res) => {
             [matchId]
         );
 
-        res.status(200).json({
-            leaderboard
-        });
+        res.status(200).json({ leaderboard });
 
     } catch (error) {
         console.error(error);
-
-        res.status(500).json({
-            message: "Failed to fetch leaderboard"
-        });
+        res.status(500).json({ message: "Failed to fetch leaderboard" });
     }
 };
 
-
-module.exports = { getAllMatches , createMatch, getMatchBalls, createPrediction, getLeaderboard};
+module.exports = {
+    getAllMatches,
+    createMatch,
+    startMatch,
+    endMatch,
+    getMatchBalls,
+    createPrediction,
+    getLeaderboard
+};

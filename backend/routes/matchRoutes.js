@@ -1,10 +1,15 @@
+
 const express = require("express");
 const router = express.Router();
 
 const {
     getAllMatches,
     createMatch,
-    getMatchBalls, createPrediction, getLeaderboard
+    startMatch,
+    endMatch,
+    getMatchBalls,
+    createPrediction,
+    getLeaderboard
 } = require("../controllers/matchController");
 
 const {
@@ -14,18 +19,13 @@ const {
 
 router.get("/", getAllMatches);
 
-router.post(
-    "/",
-    authenticateToken,
-    authorizeRole("admin"),
-    createMatch
-);
+router.post("/", authenticateToken, authorizeRole("admin"), createMatch);
 
-router.post(
-    "/:id/predictions",
-    authenticateToken,
-    createPrediction
-);
+router.post("/:id/start", authenticateToken, authorizeRole("admin"), startMatch);
+
+router.post("/:id/end", authenticateToken, authorizeRole("admin"), endMatch);
+
+router.post("/:id/predictions", authenticateToken, createPrediction);
 
 router.get("/:id/balls", getMatchBalls);
 
