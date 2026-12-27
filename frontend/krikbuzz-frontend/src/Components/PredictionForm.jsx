@@ -3,19 +3,25 @@ import React, { useState } from "react";
 
 const PredictionForm = ({ matchId, token, nextOver }) => {
 
-    const [bucket, setBucket] = useState("0-5");
+    const [isOpen, setIsOpen] = useState(false);
+    const [bucket, setBucket] = useState("");
     const [message, setMessage] = useState("");
     const [loading, setLoading] = useState(false);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
 
+        if (!bucket) {
+            setMessage("Please select a prediction.");
+            return;
+        }
+
         setLoading(true);
         setMessage("");
 
         try {
             const response = await fetch(
-                `http://localhost:5000/api/matches/${matchId}/predictions`,
+                `${import.meta.env.VITE_API_URL || "http://localhost:5000"}/api/matches/${matchId}/predictions`,
                 {
                     method: "POST",
                     headers: {
@@ -47,92 +53,143 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
     };
 
     return (
+
         <div style={{
-            width: "100%",
-            maxWidth: "500px",
-            margin: "20px auto",
-            padding: "20px",
-            boxSizing: "border-box",
-            border: "1px solid #ddd",
-            borderRadius: "12px",
-            backgroundColor: "white"
+            background: "#172338",
+            border: "1px solid #29415f",
+            borderRadius: "14px",
+            margin: "15px 0",
+            overflow: "hidden",
+            color: "white"
         }}>
 
-            <h2 style={{ textAlign: "center" }}>
-                Predict the Next Over
-            </h2>
+            {/* Collapsible header */}
+            <div
+                onClick={() => setIsOpen(!isOpen)}
+                style={{
+                    padding: "17px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    cursor: "pointer"
+                }}
+            >
 
-            <h3 style={{
-                textAlign: "center",
-                color: "#16a34a"
-            }}>
-                Over {nextOver + 1}
-            </h3>
+                <strong>
+                    🎯 Predict the Next Over
+                </strong>
 
-            <p style={{ textAlign: "center" }}>
-                How many runs will be scored?
-            </p>
+                <span style={{
+                    color: "#22c55e",
+                    fontSize: "20px"
+                }}>
+                    {isOpen ? "⌃" : "⌄"}
+                </span>
 
-            <form onSubmit={handleSubmit}>
+            </div>
+
+            {/* Expandable prediction section */}
+            {isOpen && (
 
                 <div style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "10px",
-                    marginBottom: "20px"
+                    padding: "0 17px 17px",
+                    borderTop: "1px solid #29415f"
                 }}>
 
-                    {["0-5", "6-10", "11+"].map((option) => (
+                    <div style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        margin: "17px 0"
+                    }}>
 
-                        <button
-                            key={option}
-                            type="button"
-                            onClick={() => setBucket(option)}
+                        <span style={{ color: "#94a3b8" }}>
+                            Upcoming Over
+                        </span>
+
+                        <strong style={{
+                            color: "#22c55e",
+                            fontSize: "20px"
+                        }}>
+                            Over {nextOver + 1}
+                        </strong>
+
+                    </div>
+
+                    <form onSubmit={handleSubmit}>
+
+                        <label style={{
+                            display: "block",
+                            marginBottom: "9px",
+                            fontSize: "14px"
+                        }}>
+                            Predict total runs
+                        </label>
+
+                        <select
+                            value={bucket}
+                            onChange={(e) => setBucket(e.target.value)}
                             style={{
-                                flex: "1 1 90px",
-                                padding: "14px 8px",
-                                borderRadius: "8px",
-                                border: bucket === option
-                                    ? "2px solid #16a34a"
-                                    : "1px solid #ccc",
-                                backgroundColor: bucket === option
-                                    ? "#dcfce7"
-                                    : "white",
-                                color: "#111827",
-                                fontWeight: "bold",
-                                cursor: "pointer"
+                                width: "100%",
+                                padding: "13px",
+                                borderRadius: "9px",
+                                border: "1px solid #475569",
+                                background: "#263750",
+                                color: "white",
+                                fontSize: "15px"
                             }}
                         >
-                            {option} Runs
+
+                            <option value="">Choose your prediction</option>
+                            <option value="0-5">0–5 Runs</option>
+                            <option value="6-10">6–10 Runs</option>
+                            <option value="11+">11+ Runs</option>
+
+                        </select>
+
+                        <button
+                            type="submit"
+                            disabled={loading || !bucket}
+                            style={{
+                                width: "100%",
+                                marginTop: "14px",
+                                padding: "13px",
+                                background: "#16a34a",
+                                color: "white",
+                                border: "none",
+                                borderRadius: "9px",
+                                fontWeight: "bold",
+                                cursor: "pointer",
+                                opacity: loading || !bucket ? 0.6 : 1
+                            }}
+                        >
+                            {loading ? "Submitting..." : "Submit Prediction"}
                         </button>
 
-                    ))}
+                    </form>
+
+                    {message && (
+                        <p style={{
+                            color: message.toLowerCase().includes("success")
+                                ? "#4ade80" : "#f87171",
+                            fontSize: "13px",
+                            marginTop: "12px"
+                        }}>
+                            {message}
+                        </p>
+                    )}
+
+                    <p style={{
+                        color: "#94a3b8",
+                        fontSize: "12px",
+                        marginBottom: 0
+                    }}>
+                        Earn 10 points for a correct prediction.
+                    </p>
 
                 </div>
 
-                <button
-                    type="submit"
-                    disabled={loading}
-                    style={{
-                        width: "100%",
-                        padding: "14px",
-                        backgroundColor: "#16a34a",
-                        color: "white",
-                        border: "none",
-                        borderRadius: "8px",
-                        fontSize: "16px",
-                        fontWeight: "bold",
-                        cursor: loading ? "not-allowed" : "pointer"
-                    }}
-                >
-                    {loading ? "Submitting..." : "Submit Prediction"}
-                </button>
-
-            </form>
-
-            <p style={{ textAlign: "center" }}>
-                {message}
-            </p>
+            )}
 
         </div>
     );
