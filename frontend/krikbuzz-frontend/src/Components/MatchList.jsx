@@ -428,8 +428,35 @@ const MatchList = ({ token }) => {
                         </div>
                     </div>
 
-                    {/* OVER SUMMARY */}
-                    <LiveScoreboard balls={balls} />
+                    {/* PREDICTION DROPDOWN */}
+<details style={dropdownStyle}>
+    <summary style={summaryStyle}>
+        🎯 Match Predictions
+    </summary>
+
+    <div style={{ marginTop: "15px" }}>
+        <PredictionForm
+            matchId={selectedMatch.id}
+            token={token}
+            nextOver={nextOver}
+            predictionResult={predictionResult}
+        />
+    </div>
+</details>
+
+{/* LEADERBOARD DROPDOWN */}
+<details style={dropdownStyle}>
+    <summary style={summaryStyle}>
+        🏆 Leaderboard
+    </summary>
+
+    <div style={{ marginTop: "15px" }}>
+        <Leaderboard matchId={selectedMatch.id} />
+    </div>
+</details>
+
+{/* OVER SUMMARY */}
+<LiveScoreboard balls={balls} />
 
                     {/* PREDICTION DROPDOWN */}
                     <details style={dropdownStyle}>
