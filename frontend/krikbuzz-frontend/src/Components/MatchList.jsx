@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState, useRef } from "react";
 import PredictionForm from "./PredictionForm";
 import Leaderboard from "./Leaderboard";
@@ -19,6 +18,7 @@ const MatchList = ({ token }) => {
 
     const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
+    // Scoreboard calculations
     const totalRuns = balls.reduce(
         (total, ball) => total + Number(ball.total_runs || 0), 0
     );
@@ -70,7 +70,7 @@ const MatchList = ({ token }) => {
             .catch(error => console.log(error));
     }, []);
 
-    // Scroll to latest ball
+    // Scroll to newest delivery
     useEffect(() => {
         if (ballFeedRef.current) {
             ballFeedRef.current.scrollTop = 0;
@@ -184,7 +184,7 @@ const MatchList = ({ token }) => {
         }
     };
 
-    // Back to matches
+    // Back to match list
     const handleBack = () => {
         if (reconnectTimerRef.current) {
             clearTimeout(reconnectTimerRef.current);
@@ -218,6 +218,7 @@ const MatchList = ({ token }) => {
         };
     }, []);
 
+    // Styles
     const cardStyle = {
         background: "#172338",
         border: "1px solid #263750",
@@ -261,7 +262,11 @@ const MatchList = ({ token }) => {
                 marginBottom: "25px"
             }}>
                 <div>
-                    <h1 style={{ margin: 0, fontSize: "25px" }}>
+                    <h1 style={{
+                        margin: 0,
+                        fontSize: "25px",
+                        color: "#ffffff"
+                    }}>
                         🏏 Krikbuzz
                         <span style={{ color: "#22c55e" }}> Live</span>
                     </h1>
@@ -311,9 +316,12 @@ const MatchList = ({ token }) => {
             {/* MATCH LIST */}
             {!selectedMatch && (
                 <>
-                    <h2>Live Matches</h2>
+                    <h2 style={{ color: "#ffffff" }}>Live Matches</h2>
 
-                    <p style={{ color: "#94a3b8", fontSize: "13px" }}>
+                    <p style={{
+                        color: "#94a3b8",
+                        fontSize: "13px"
+                    }}>
                         Select a match to enter the live match centre.
                     </p>
 
@@ -321,7 +329,10 @@ const MatchList = ({ token }) => {
                         <div
                             key={match.id}
                             onClick={() => handleMatchClick(match)}
-                            style={{ ...cardStyle, cursor: "pointer" }}
+                            style={{
+                                ...cardStyle,
+                                cursor: "pointer"
+                            }}
                         >
                             <span style={{
                                 color: "#94a3b8",
@@ -330,7 +341,7 @@ const MatchList = ({ token }) => {
                                 {match.match_format}
                             </span>
 
-                            <h3>
+                            <h3 style={{ color: "#ffffff" }}>
                                 {match.team1} vs {match.team2}
                             </h3>
 
@@ -348,7 +359,9 @@ const MatchList = ({ token }) => {
                     ))}
 
                     {matches.length === 0 && (
-                        <p>No matches available.</p>
+                        <p style={{ color: "#ffffff" }}>
+                            No matches available.
+                        </p>
                     )}
                 </>
             )}
@@ -356,32 +369,42 @@ const MatchList = ({ token }) => {
             {/* SELECTED MATCH */}
             {selectedMatch && (
                 <>
-                    {/* SCOREBOARD */}
+                    {/* MAIN SCOREBOARD */}
                     <div style={{
                         background: "linear-gradient(145deg, #162b46, #101a2d)",
                         border: "1px solid #29415f",
                         borderRadius: "18px",
                         padding: "22px 16px",
                         textAlign: "center",
-                        marginBottom: "18px"
+                        marginBottom: "18px",
+                        color: "#ffffff"
                     }}>
-                        <span style={{ color: "#22c55e", fontSize: "12px" }}>
+                        <span style={{
+                            color: "#22c55e",
+                            fontSize: "12px"
+                        }}>
                             ● LIVE MATCH
                         </span>
 
-                        <h2 style={{ fontSize: "19px", margin: "15px 0" }}>
+                        <h2 style={{
+                            fontSize: "19px",
+                            margin: "15px 0",
+                            color: "#ffffff"
+                        }}>
                             {selectedMatch.team1} vs {selectedMatch.team2}
                         </h2>
 
                         <h1 style={{
                             fontSize: "clamp(42px, 10vw, 58px)",
                             margin: "12px 0",
+                            color: "#ffffff",
                             fontWeight: "800"
                         }}>
                             {totalRuns}/{totalWickets}
                         </h1>
 
                         <p style={{
+                            color: "#ffffff",
                             fontWeight: "700",
                             fontSize: "16px"
                         }}>
@@ -399,10 +422,16 @@ const MatchList = ({ token }) => {
                                 borderRadius: "10px",
                                 padding: "12px"
                             }}>
-                                <p style={{ color: "#cbd5e1", fontSize: "11px" }}>
+                                <p style={{
+                                    color: "#cbd5e1",
+                                    fontSize: "11px"
+                                }}>
                                     RUN RATE
                                 </p>
-                                <h3>{currentRunRate}</h3>
+
+                                <h3 style={{ color: "#ffffff" }}>
+                                    {currentRunRate}
+                                </h3>
                             </div>
 
                             <div style={{
@@ -410,8 +439,11 @@ const MatchList = ({ token }) => {
                                 borderRadius: "10px",
                                 padding: "12px"
                             }}>
-                                <p style={{ color: "#cbd5e1", fontSize: "11px" }}>
-                                    LIVE STATUS
+                                <p style={{
+                                    color: "#cbd5e1",
+                                    fontSize: "11px"
+                                }}>
+                                    CONNECTION
                                 </p>
 
                                 <h3 style={{
@@ -425,7 +457,7 @@ const MatchList = ({ token }) => {
                         </div>
                     </div>
 
-                    {/* PREDICTIONS */}
+                    {/* MATCH PREDICTIONS */}
                     <details style={dropdownStyle}>
                         <summary style={summaryStyle}>
                             🎯 Match Predictions
@@ -457,7 +489,10 @@ const MatchList = ({ token }) => {
 
                     {/* BALL BY BALL */}
                     <section style={{ marginTop: "22px" }}>
-                        <h2 style={{ fontSize: "19px" }}>
+                        <h2 style={{
+                            fontSize: "19px",
+                            color: "#ffffff"
+                        }}>
                             🏏 Ball by Ball
                         </h2>
 
@@ -490,13 +525,17 @@ const MatchList = ({ token }) => {
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "center",
-                                        fontWeight: "bold"
+                                        fontWeight: "bold",
+                                        color: "#ffffff"
                                     }}>
                                         {ball.is_wicket ? "W" : ball.total_runs}
                                     </div>
 
                                     <div style={{ flex: 1 }}>
-                                        <strong style={{ fontSize: "13px" }}>
+                                        <strong style={{
+                                            fontSize: "13px",
+                                            color: "#ffffff"
+                                        }}>
                                             Over {Number(ball.over_number) + 1}.
                                             {ball.ball_number}
                                         </strong>
@@ -514,23 +553,14 @@ const MatchList = ({ token }) => {
                         </div>
                     </section>
 
-                    {/* FAN CHAT - CLOSED BY DEFAULT */}
-                    <details style={{
-                        ...dropdownStyle,
-                        marginTop: "25px"
-                    }}>
-                        <summary style={summaryStyle}>
-                            💬 Open Fan Chat
-                        </summary>
-
-                        <div style={{ marginTop: "15px" }}>
-                            <FanChat
-                                key={selectedMatch.id}
-                                matchId={selectedMatch.id}
-                                token={token}
-                            />
-                        </div>
-                    </details>
+                    {/* MATCH-SPECIFIC FAN CHAT */}
+                    <section style={{ marginTop: "25px" }}>
+                        <FanChat
+                            key={selectedMatch.id}
+                            matchId={selectedMatch.id}
+                            token={token}
+                        />
+                    </section>
                 </>
             )}
         </div>
