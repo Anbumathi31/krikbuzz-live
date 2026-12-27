@@ -17,14 +17,19 @@ const LiveScoreboard = ({ balls = [] }) => {
 
     return (
         <div style={{
-            background: "#172338",
-            border: "1px solid #29415f",
+            background: "#0f172a",
+            border: "1px solid #475569",
             borderRadius: "14px",
-            padding: "16px",
+            padding: "18px",
             marginBottom: "20px",
-            color: "white"
+            color: "#ffffff"
         }}>
-            <h2 style={{ fontSize: "19px", marginTop: 0 }}>
+            <h2 style={{
+                fontSize: "20px",
+                marginTop: 0,
+                color: "#ffffff",
+                fontWeight: "800"
+            }}>
                 🏏 Over Summary
             </h2>
 
@@ -42,16 +47,26 @@ const LiveScoreboard = ({ balls = [] }) => {
 
                 return (
                     <div key={overNumber} style={{
-                        padding: "13px 0",
-                        borderBottom: "1px solid #334155"
+                        padding: "15px 0",
+                        borderBottom: "1px solid #475569"
                     }}>
                         <div style={{
                             display: "flex",
                             justifyContent: "space-between",
-                            marginBottom: "12px"
+                            alignItems: "center",
+                            marginBottom: "13px"
                         }}>
-                            <strong>Over {Number(overNumber) + 1}</strong>
-                            <strong style={{ color: "#22c55e" }}>
+                            <strong style={{
+                                color: "#f8fafc",
+                                fontSize: "16px"
+                            }}>
+                                Over {Number(overNumber) + 1}
+                            </strong>
+
+                            <strong style={{
+                                color: "#4ade80",
+                                fontSize: "16px"
+                            }}>
                                 {runs} runs {wickets > 0 && `• ${wickets} W`}
                             </strong>
                         </div>
@@ -70,21 +85,23 @@ const LiveScoreboard = ({ balls = [] }) => {
 
                                 return (
                                     <span key={ball.id || ball.seq} style={{
-                                        width: "35px",
-                                        height: "35px",
+                                        width: "38px",
+                                        height: "38px",
                                         borderRadius: "50%",
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "center",
-                                        fontWeight: "bold",
-                                        fontSize: "13px",
+                                        fontWeight: "800",
+                                        fontSize: "14px",
+                                        color: "#ffffff",
+                                        border: "1px solid #64748b",
                                         background: wicket
-                                            ? "#991b1b"
+                                            ? "#dc2626"
                                             : total === 6
                                             ? "#7c3aed"
                                             : total === 4
-                                            ? "#166534"
-                                            : "#263750"
+                                            ? "#15803d"
+                                            : "#334155"
                                     }}>
                                         {wicket ? "W" : total}
                                     </span>
@@ -96,7 +113,7 @@ const LiveScoreboard = ({ balls = [] }) => {
             })}
 
             {balls.length === 0 && (
-                <p style={{ color: "#94a3b8" }}>
+                <p style={{ color: "#cbd5e1" }}>
                     Waiting for deliveries...
                 </p>
             )}
