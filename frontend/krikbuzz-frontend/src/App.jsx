@@ -1,8 +1,8 @@
 
 import React, { useState } from "react";
 
-import MatchList from "./components/MatchList";
-import Login from "./components/Login";
+import MatchList from "./Components/MatchList";
+import Login from "./Components/Login";
 import FanChat from "./Components/FanChat";
 import AskAI from "./Components/AskAI";
 
