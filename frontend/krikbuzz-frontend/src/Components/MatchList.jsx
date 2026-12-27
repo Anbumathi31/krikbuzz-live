@@ -9,6 +9,7 @@ const MatchList = ({ token }) => {
     const [selectedMatch, setSelectedMatch] = useState(null);
     const [balls, setBalls] = useState([]);
     const [liveStatus, setLiveStatus] = useState("Disconnected");
+    const [predictionResult, setPredictionResult] = useState(null);
 
     const socketRef = useRef(null);
     const lastSeqRef = useRef(0);
@@ -36,7 +37,7 @@ const MatchList = ({ token }) => {
         ? ((totalRuns * 6) / legalBalls).toFixed(2)
         : "0.00";
 
-    const lastBall = balls.length > 0 ? balls[balls.length - 1] : null;
+    const lastBall = balls.length ? balls[balls.length - 1] : null;
 
     const nextOver = lastBall
         ? Number(lastBall.over_number) + 1
@@ -70,7 +71,14 @@ const MatchList = ({ token }) => {
 
         socketRef.current = socket;
 
-        socket.onopen = () => setLiveStatus("Connected");
+        socket.onopen = () => {
+            setLiveStatus("Connected");
+
+            socket.send(JSON.stringify({
+                type: "authenticate",
+                token
+            }));
+        };
 
         socket.onmessage = (event) => {
             const message = JSON.parse(event.data);
@@ -86,6 +94,14 @@ const MatchList = ({ token }) => {
                     ...previousBalls,
                     message.ball
                 ]);
+            }
+
+            if (message.type === "prediction_result") {
+                setPredictionResult(message.result);
+            }
+
+            if (message.type === "authentication_error") {
+                console.error(message.message);
             }
         };
 
@@ -117,6 +133,7 @@ const MatchList = ({ token }) => {
 
         setSelectedMatch(match);
         setLiveStatus("Connecting...");
+        setPredictionResult(null);
         lastSeqRef.current = 0;
         setBalls([]);
 
@@ -137,6 +154,7 @@ const MatchList = ({ token }) => {
             lastSeqRef.current = lastSeq;
 
             connectWebSocket(match.id);
+
         } catch (error) {
             console.log(error);
             setLiveStatus("Connection error");
@@ -157,6 +175,7 @@ const MatchList = ({ token }) => {
 
         setSelectedMatch(null);
         setBalls([]);
+        setPredictionResult(null);
         lastSeqRef.current = 0;
         setLiveStatus("Disconnected");
     };
@@ -230,6 +249,7 @@ const MatchList = ({ token }) => {
             {!selectedMatch && (
                 <>
                     <h2>Live Matches</h2>
+
                     <p style={{ color: "#94a3b8", fontSize: "13px" }}>
                         Select a match to enter the live match centre.
                     </p>
@@ -240,21 +260,9 @@ const MatchList = ({ token }) => {
                             onClick={() => handleMatchClick(match)}
                             style={{ ...cardStyle, cursor: "pointer" }}
                         >
-                            <div style={{
-                                display: "flex",
-                                justifyContent: "space-between"
-                            }}>
-                                <span style={{ color: "#94a3b8", fontSize: "12px" }}>
-                                    {match.match_format}
-                                </span>
-                                <span style={{
-                                    color: match.status === "live"
-                                        ? "#22c55e" : "#94a3b8",
-                                    fontSize: "12px"
-                                }}>
-                                    ● {match.status?.toUpperCase()}
-                                </span>
-                            </div>
+                            <span style={{ color: "#94a3b8", fontSize: "12px" }}>
+                                {match.match_format}
+                            </span>
 
                             <h3>
                                 {match.team1} vs {match.team2}
@@ -271,9 +279,7 @@ const MatchList = ({ token }) => {
                     ))}
 
                     {matches.length === 0 && (
-                        <p style={{ color: "#94a3b8" }}>
-                            No matches available.
-                        </p>
+                        <p>No matches available.</p>
                     )}
                 </>
             )}
@@ -345,13 +351,12 @@ const MatchList = ({ token }) => {
 
                     <LiveScoreboard balls={balls} />
 
-                    <section style={{ marginBottom: "20px" }}>
-                        <PredictionForm
-                            matchId={selectedMatch.id}
-                            token={token}
-                            nextOver={nextOver}
-                        />
-                    </section>
+                    <PredictionForm
+                        matchId={selectedMatch.id}
+                        token={token}
+                        nextOver={nextOver}
+                        predictionResult={predictionResult}
+                    />
 
                     <section style={{ marginBottom: "22px" }}>
                         <h2 style={{ fontSize: "19px" }}>
@@ -378,8 +383,7 @@ const MatchList = ({ token }) => {
                                     ...cardStyle,
                                     display: "flex",
                                     alignItems: "center",
-                                    gap: "13px",
-                                    marginBottom: "9px"
+                                    gap: "13px"
                                 }}>
                                     <div style={{
                                         minWidth: "43px",
@@ -402,6 +406,7 @@ const MatchList = ({ token }) => {
                                             Over {Number(ball.over_number) + 1}.
                                             {ball.ball_number}
                                         </strong>
+
                                         <p style={{
                                             margin: "5px 0 0",
                                             color: "#cbd5e1",

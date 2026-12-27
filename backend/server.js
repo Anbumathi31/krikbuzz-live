@@ -4,7 +4,7 @@ require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const http = require("http");
-
+const jwt = require("jsonwebtoken");
 const { WebSocketServer } = require("ws");
 
 const pool = require("./config/db");
@@ -15,44 +15,50 @@ const chatRoutes = require("./routes/chatRoutes");
 const aiRoutes = require("./routes/aiRoutes");
 
 const app = express();
-
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
-// Middlewares
 app.use(cors());
 app.use(express.json());
 
-// Broadcast live ball to connected clients
+// Broadcast live balls to match subscribers
 function broadcastBall(matchId, ball) {
-
     wss.clients.forEach((client) => {
-
         if (
             client.readyState === 1 &&
             client.matchId === String(matchId)
         ) {
-
             client.send(JSON.stringify({
                 type: "ball",
                 matchId,
                 seq: ball.seq,
                 ball
             }));
-
         }
-
     });
-
 }
 
-// Evaluate predictions after an over
-async function evaluatePredictions(matchId, innings, overNumber) {
+// Send a prediction result only to authenticated owner
+function broadcastPredictionResult(matchId, result) {
+    wss.clients.forEach((client) => {
+        if (
+            client.readyState === 1 &&
+            client.matchId === String(matchId) &&
+            String(client.userId) === String(result.user_id)
+        ) {
+            client.send(JSON.stringify({
+                type: "prediction_result",
+                result
+            }));
+        }
+    });
+}
 
+// Evaluate predictions after an over is completed
+async function evaluatePredictions(matchId, innings, overNumber) {
     const connection = await pool.getConnection();
 
     try {
-
         await connection.beginTransaction();
 
         const [balls] = await connection.execute(
@@ -60,17 +66,23 @@ async function evaluatePredictions(matchId, innings, overNumber) {
              FROM balls
              WHERE match_id = ?
              AND innings = ?
-             AND over_number = ?`,
+             AND over_number = ?
+             ORDER BY ball_number ASC`,
             [matchId, innings, overNumber]
         );
 
+        if (balls.length < 6) {
+            await connection.rollback();
+            return;
+        }
+
         const actualRuns = balls.reduce(
-            (total, ball) => total + Number(ball.total_runs),
+            (total, ball) => total + Number(ball.total_runs || 0),
             0
         );
 
         const [predictions] = await connection.execute(
-            `SELECT id, bucket
+            `SELECT id, user_id, bucket
              FROM predictions
              WHERE match_id = ?
              AND innings = ?
@@ -80,70 +92,76 @@ async function evaluatePredictions(matchId, innings, overNumber) {
             [matchId, innings, overNumber]
         );
 
+        const results = [];
+
         for (const prediction of predictions) {
+            const ranges = {
+                "0-5": [0, 5],
+                "6-10": [6, 10],
+                "11+": [11, Infinity]
+            };
 
-            const [minRuns, maxRuns] =
-                prediction.bucket === "0-5"
-                    ? [0, 5]
-                    : prediction.bucket === "6-10"
-                    ? [6, 10]
-                    : [11, Infinity];
+            const range = ranges[prediction.bucket];
 
-            const isCorrect =
+            if (!range) continue;
+
+            const [minRuns, maxRuns] = range;
+
+            const correct =
                 actualRuns >= minRuns &&
                 actualRuns <= maxRuns;
 
-            const points = isCorrect ? 10 : 0;
+            const points = correct ? 10 : 0;
 
-            await connection.execute(
+            const [updateResult] = await connection.execute(
                 `UPDATE predictions
                  SET points = ?, evaluated = TRUE
-                 WHERE id = ?`,
+                 WHERE id = ? AND evaluated = FALSE`,
                 [points, prediction.id]
             );
 
+            if (updateResult.affectedRows === 1) {
+                results.push({
+                    user_id: prediction.user_id,
+                    prediction_id: prediction.id,
+                    predicted_bucket: prediction.bucket,
+                    actual_runs: actualRuns,
+                    correct,
+                    points,
+                    message: correct
+                        ? "🎉 Prediction Correct! +10 points. Great call!"
+                        : "Not this time! Better luck with the next over."
+                });
+            }
         }
 
         await connection.commit();
 
         console.log(
-            `Predictions evaluated for over ${overNumber + 1}. Actual runs: ${actualRuns}`
+            `Over ${Number(overNumber) + 1} evaluated. Actual runs: ${actualRuns}`
         );
 
+        results.forEach((result) => {
+            broadcastPredictionResult(matchId, result);
+        });
+
     } catch (error) {
-
         await connection.rollback();
-
         console.error("Prediction evaluation error:", error);
-
     } finally {
-
         connection.release();
-
     }
-
 }
 
-// Save ball in database and broadcast it
+// Save and broadcast ball
 async function saveAndBroadcastBall(ball) {
-
     try {
-
         const [result] = await pool.execute(
             `INSERT INTO balls
             (
-                match_id,
-                seq,
-                innings,
-                over_number,
-                ball_number,
-                batter,
-                bowler,
-                batter_runs,
-                extra_runs,
-                total_runs,
-                is_wicket,
-                commentary
+                match_id, seq, innings, over_number, ball_number,
+                batter, bowler, batter_runs, extra_runs,
+                total_runs, is_wicket, commentary
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
@@ -167,35 +185,27 @@ async function saveAndBroadcastBall(ball) {
             ...ball
         };
 
-        if (Number(ball.ball_number) === 6) {
+        broadcastBall(ball.match_id, newBall);
 
+        if (Number(ball.ball_number) === 6) {
             await evaluatePredictions(
                 ball.match_id,
                 ball.innings,
                 ball.over_number
             );
-
         }
 
-        broadcastBall(ball.match_id, newBall);
-
         console.log("New ball saved and broadcast:", ball.seq);
-
         return true;
 
     } catch (error) {
-
         console.error("Ball save error:", error);
-
         return false;
-
     }
-
 }
 
-// Demo match simulator
+// Demo simulator
 async function startDemoSimulator() {
-
     const matchId = 1;
 
     const [rows] = await pool.execute(
@@ -208,7 +218,6 @@ async function startDemoSimulator() {
     console.log("Demo simulator started!");
 
     async function generateNextBall() {
-
         const nextSeq = seq + 1;
 
         const batterRuns = [0, 1, 2, 4, 6][
@@ -237,28 +246,52 @@ async function startDemoSimulator() {
         }
 
         setTimeout(generateNextBall, 3000);
-
     }
 
     setTimeout(generateNextBall, 3000);
-
 }
 
-// WebSocket connection
+// WebSocket connections
 wss.on("connection", async (ws, req) => {
-
     const url = new URL(req.url, "http://localhost");
 
     const matchId = url.searchParams.get("matchId");
     const since = Number(url.searchParams.get("since")) || 0;
 
     ws.matchId = matchId;
+    ws.userId = null;
 
     console.log(`Client connected to match ${matchId}`);
-    console.log(`Last received ball: ${since}`);
+
+    // Authenticate through the first WebSocket message
+    ws.on("message", (rawMessage) => {
+        try {
+            const message = JSON.parse(rawMessage.toString());
+
+            if (message.type === "authenticate" && message.token) {
+                const decoded = jwt.verify(
+                    message.token,
+                    process.env.JWT_SECRET
+                );
+
+                ws.userId = decoded.id;
+
+                ws.send(JSON.stringify({
+                    type: "authenticated",
+                    message: "WebSocket authenticated"
+                }));
+            }
+        } catch (error) {
+            ws.userId = null;
+
+            ws.send(JSON.stringify({
+                type: "authentication_error",
+                message: "WebSocket authentication failed"
+            }));
+        }
+    });
 
     try {
-
         const [balls] = await pool.execute(
             `SELECT *
              FROM balls
@@ -269,13 +302,11 @@ wss.on("connection", async (ws, req) => {
         );
 
         balls.forEach((ball) => {
-
             ws.send(JSON.stringify({
                 type: "ball",
                 seq: ball.seq,
                 ball
             }));
-
         });
 
         ws.send(JSON.stringify({
@@ -286,69 +317,45 @@ wss.on("connection", async (ws, req) => {
         }));
 
     } catch (error) {
-
         console.error("WebSocket recovery error:", error);
-
-        ws.send(JSON.stringify({
-            type: "error",
-            message: "Failed to recover missed balls"
-        }));
-
     }
-
 });
 
-// Broadcast fan chat
+// Chat broadcasting
 function broadcastChat(matchId, message) {
-
     wss.clients.forEach((client) => {
-
         if (
             client.readyState === 1 &&
             client.matchId === String(matchId)
         ) {
-
             client.send(JSON.stringify({
                 type: "chat",
                 matchId,
                 message
             }));
-
         }
-
     });
-
 }
 
 app.set("broadcastChat", broadcastChat);
 
-// API routes
+// Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/matches", matchRoutes);
-
 app.use("/api/matches/:id/chat", chatRoutes);
 app.use("/api/matches/:id/ask", aiRoutes);
 
-// Health check
 app.get("/api/health", (req, res) => {
-
-    res.json({
-        status: "ok"
-    });
-
+    res.json({ status: "ok" });
 });
 
-// Start server
 const PORT = process.env.PORT || 5000;
 
 async function startServer() {
-
     try {
-
         const connection = await pool.getConnection();
 
         console.log("MySQL Connected Successfully!");
-
         connection.release();
 
         await startDemoSimulator();
@@ -358,13 +365,9 @@ async function startServer() {
         });
 
     } catch (error) {
-
         console.error("Database Connection Failed:", error.message);
-
         process.exit(1);
-
     }
-
 }
 
 startServer();

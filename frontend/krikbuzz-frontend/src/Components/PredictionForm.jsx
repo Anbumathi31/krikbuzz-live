@@ -1,12 +1,36 @@
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
-const PredictionForm = ({ matchId, token, nextOver }) => {
-
+const PredictionForm = ({
+    matchId,
+    token,
+    nextOver,
+    predictionResult
+}) => {
     const [isOpen, setIsOpen] = useState(false);
     const [bucket, setBucket] = useState("");
     const [message, setMessage] = useState("");
     const [loading, setLoading] = useState(false);
+    const [submitted, setSubmitted] = useState(false);
+
+    const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+    useEffect(() => {
+        setBucket("");
+        setMessage("");
+        setSubmitted(false);
+    }, [matchId, nextOver]);
+
+    useEffect(() => {
+        if (
+            predictionResult &&
+            Number(predictionResult.actual_runs) >= 0
+        ) {
+            setMessage(
+                `${predictionResult.message} Actual runs: ${predictionResult.actual_runs}.`
+            );
+        }
+    }, [predictionResult]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -21,7 +45,7 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
 
         try {
             const response = await fetch(
-                `${import.meta.env.VITE_API_URL || "http://localhost:5000"}/api/matches/${matchId}/predictions`,
+                `${API}/api/matches/${matchId}/predictions`,
                 {
                     method: "POST",
                     headers: {
@@ -39,21 +63,23 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
             const data = await response.json();
 
             if (!response.ok) {
-                setMessage(data.message || "Prediction failed");
+                setMessage(data.message || "Prediction failed.");
             } else {
-                setMessage(data.message || "Prediction submitted successfully!");
+                setSubmitted(true);
+                setMessage(
+                    "🎯 Prediction submitted! Wait for the over to finish."
+                );
             }
 
         } catch (error) {
-            console.log(error);
-            setMessage("Something went wrong");
+            console.error(error);
+            setMessage("Unable to submit prediction. Try again.");
         } finally {
             setLoading(false);
         }
     };
 
     return (
-
         <div style={{
             background: "#172338",
             border: "1px solid #29415f",
@@ -62,8 +88,6 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
             overflow: "hidden",
             color: "white"
         }}>
-
-            {/* Collapsible header */}
             <div
                 onClick={() => setIsOpen(!isOpen)}
                 style={{
@@ -74,50 +98,34 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
                     cursor: "pointer"
                 }}
             >
-
-                <strong>
-                    🎯 Predict the Next Over
-                </strong>
-
-                <span style={{
-                    color: "#22c55e",
-                    fontSize: "20px"
-                }}>
+                <strong>🎯 Predict the Next Over</strong>
+                <span style={{ color: "#22c55e", fontSize: "20px" }}>
                     {isOpen ? "⌃" : "⌄"}
                 </span>
-
             </div>
 
-            {/* Expandable prediction section */}
             {isOpen && (
-
                 <div style={{
                     padding: "0 17px 17px",
                     borderTop: "1px solid #29415f"
                 }}>
-
                     <div style={{
                         display: "flex",
                         justifyContent: "space-between",
-                        alignItems: "center",
                         margin: "17px 0"
                     }}>
-
                         <span style={{ color: "#94a3b8" }}>
                             Upcoming Over
                         </span>
-
                         <strong style={{
                             color: "#22c55e",
                             fontSize: "20px"
                         }}>
                             Over {nextOver + 1}
                         </strong>
-
                     </div>
 
                     <form onSubmit={handleSubmit}>
-
                         <label style={{
                             display: "block",
                             marginBottom: "9px",
@@ -128,6 +136,7 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
 
                         <select
                             value={bucket}
+                            disabled={submitted || loading}
                             onChange={(e) => setBucket(e.target.value)}
                             style={{
                                 width: "100%",
@@ -139,17 +148,15 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
                                 fontSize: "15px"
                             }}
                         >
-
                             <option value="">Choose your prediction</option>
                             <option value="0-5">0–5 Runs</option>
                             <option value="6-10">6–10 Runs</option>
                             <option value="11+">11+ Runs</option>
-
                         </select>
 
                         <button
                             type="submit"
-                            disabled={loading || !bucket}
+                            disabled={loading || !bucket || submitted}
                             style={{
                                 width: "100%",
                                 marginTop: "14px",
@@ -160,23 +167,30 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
                                 borderRadius: "9px",
                                 fontWeight: "bold",
                                 cursor: "pointer",
-                                opacity: loading || !bucket ? 0.6 : 1
+                                opacity: loading || !bucket || submitted ? 0.6 : 1
                             }}
                         >
-                            {loading ? "Submitting..." : "Submit Prediction"}
+                            {loading
+                                ? "Submitting..."
+                                : submitted
+                                ? "Prediction Submitted"
+                                : "Submit Prediction"}
                         </button>
-
                     </form>
 
                     {message && (
-                        <p style={{
-                            color: message.toLowerCase().includes("success")
-                                ? "#4ade80" : "#f87171",
+                        <div style={{
+                            background: message.includes("Correct")
+                                ? "#14532d" : "#263750",
+                            padding: "12px",
+                            borderRadius: "8px",
+                            marginTop: "13px",
                             fontSize: "13px",
-                            marginTop: "12px"
+                            color: message.includes("Correct")
+                                ? "#86efac" : "#e2e8f0"
                         }}>
                             {message}
-                        </p>
+                        </div>
                     )}
 
                     <p style={{
@@ -186,11 +200,8 @@ const PredictionForm = ({ matchId, token, nextOver }) => {
                     }}>
                         Earn 10 points for a correct prediction.
                     </p>
-
                 </div>
-
             )}
-
         </div>
     );
 };
