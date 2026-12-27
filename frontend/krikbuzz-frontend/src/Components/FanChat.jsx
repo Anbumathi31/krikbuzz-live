@@ -7,6 +7,7 @@ const FanChat = ({ matchId, token }) => {
 
     const socketRef = useRef(null);
     const messagesEndRef = useRef(null);
+    
 
     useEffect(() => {
     const fetchMessages = async () => {
